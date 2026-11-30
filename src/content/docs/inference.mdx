@@ -6,7 +6,7 @@ description: "Run a policy on Adamo's GPUs to drive your robot."
 Run your policy on Adamo's hosted GPUs to drive your robot remotely. The robot streams its cameras and state, and receives actions on its control channels.
 
 ```python
-robot.inference(policy: str, *, regions: list[str] = [], **arguments) -> Inference
+robot.inference(policy: str, *, regions: list[str] = [], stale_observation_seconds: float | None = 2.0, **arguments) -> Inference
 ```
 
 `robot.inference` runs a policy on Adamo's GPUs and drives your robot with it. `policy` is a path you [saved weights or a state at](/training/#saving-states-and-policies), or the name of a model Adamo serves:
@@ -57,6 +57,12 @@ with robot.inference("sort-cubes/gr00t-pick-place/final", task="pick up the red 
 
 `wait_until_done` stands for your own check, for example a vision-language model asked about the latest frame. `set_task` returns once the policy has taken the new task, and raises if the run stops first. The policy does not wait for its current chunk to run out: it starts a chunk for the new task at once, so the robot changes course after one inference without stopping. A model with real-time chunking conditions that chunk on the actions the robot is still executing.
 
+A model that encodes the task with its own text encoder, such as FLUX 3 Action, OpenWAM or Verne V0.5, runs that encoder the first time it sees a task, which delays the first chunk of a new task. Pass the tasks you will switch to as `cached_tasks` to encode them while the policy loads:
+
+```python
+robot.inference("black-forest-labs/flux-3-action-droid", task="pick up the cup", cached_tasks=["pick up the cup", "put it in the sink", "wipe the table"])
+```
+
 The task is the robot's [state](/state/) `task`, on `{robot}/state/task`: `robot.inference(task=...)` sets it when the run starts and `set_task` changes it. A policy you [run on your own GPU](#running-a-policy-on-your-own-gpu) reads its task there:
 
 ```python
@@ -75,19 +81,50 @@ The run tries London, then Europe, then `global`, which is anywhere. Without `gl
 
 The regions are `us`, `us-east`, `us-central`, `us-south`, `us-west`, `eu`, `eu-west`, `eu-north`, `eu-south`, `ap`, `ap-northeast`, `ap-southeast`, `ap-south`, `ap-melbourne`, `jp`, `au`, `uk`, `ca`, `me`, `sa`, `af`, `mx` and `global`.
 
+## Stale observations
+
+A policy acting on an old image acts on a world that has moved on. While any camera frame or state topic the policy reads is older than `stale_observation_seconds`, the policy skips inference. A frame or state message that arrives after a newer one is ignored.
+
+```python
+robot.inference("my-fine-tuned-policy/final", task="stack four cubes", stale_observation_seconds=0.5)
+```
+
 ## Actions
 
 The policy publishes one action per frame at `frame_rate`:
 
 - An action key that names a topic, such as `left/joint_cmd`, is published under `control/`: `control/left/joint_cmd`, in the field `action`.
 - An action key that names a field of a control channel, such as `control/joint_cmd.positions`, is published in that field.
-- Every message also carries `capture_time_us`, the capture time of the newest frame the policy saw.
+- Every message also carries `capture_time_us`: the policy sees each camera's latest frame, and this is the capture time of the oldest of those frames.
 
 ```json
 {"capture_time_us": 1791899263877871, "action": [0.12, 0.58, 0.57, -0.11, 0.07, 0.0, 0.95]}
 ```
 
-The policy holds the robot like a teleoperator in the web app. When a teleoperator takes control there, the run ends.
+When a chunk runs out before the next one arrives, because inference is slow or observations are stale, the policy sends nothing until the next chunk. What the robot does meanwhile is up to its own control code, for example holding its last target or stopping when no command has arrived for a while.
+
+The policy holds the robot like a teleoperator in the web app. When a teleoperator takes control there, the policy sends nothing until control is handed back to it.
+
+### Whole chunks
+
+Each chunk is also published whole on `control/json/action_chunk` as soon as it is inferred, and recorded with the other control topics. A robot that would rather run chunks on its own clock can follow this channel instead of the per-step actions. Follow one or the other, not both, or the robot receives every action twice.
+
+```json
+{"keys": ["left/joint_cmd", "right/joint_cmd"], "sizes": [7, 7], "frame_rate": 30, "start_time_us": 1791899263844538, "capture_time_us": 1791899263811205, "actions": [[0.12, 0.58, ...], ...]}
+```
+
+- `actions[i]` is due at `start_time_us + i / frame_rate` seconds on the fabric clock, and `sizes` splits each row between `keys`.
+- Rows already due when the chunk arrives were sent per step while it was inferred; start from the row due now.
+- A new chunk replaces the rest of the current one.
+- An empty `actions` means stop: the policy sends one when a teleoperator takes control and when the run ends.
+
+```python
+latest = {}
+
+@robot.on("json/action_chunk")
+def on_chunk(sample):
+    latest["chunk"] = sample.message
+```
 
 - `real_time_chunking=True` guides a chunk to agree with the actions still queued, so the robot moves on without a jump (real-time chunking, Black et al. 2025). OpenWAM policies don't take it.
 
@@ -97,24 +134,13 @@ The policy holds the robot like a teleoperator in the web app. When a teleoperat
 
 | `Inference` member | Description |
 |--------|-------------|
-| `status()` | A dict: `policy` (`"waiting"`, `"loading"`, `"ready"`, then `"stopped"`), `run`, `last_stop`, `policy_error`, `start_pending`. |
-| `wait()` | Blocks until the run stops. Raises `RuntimeError` if the policy failed, for example because the robot does not publish one of its keys. |
+| `status()` | A dict: `policy` (`"waiting"`, `"loading"`, `"ready"`, then `"stopped"`), `run`, `last_stop`, `policy_error`, `start_pending`, `waiting_for`. |
+| `wait()` | Blocks until the run stops. Raises `RuntimeError` if the policy failed. Until the robot has published every key the policy reads, the run waits, and `status()["waiting_for"]` names the keys still missing. |
 | `set_task(task)` | Gives the policy a new task and returns once the policy has taken it. See [Changing the task](#changing-the-task). |
 | `stop()` | Stops the run. Leaving the `with` block or `robot.close()` also stops it. |
 | `id` | The run's id. |
 
-`status()["run"]` reports progress while the policy drives the robot:
-
-| Field | Description |
-|-------|-------------|
-| `published_count` | Actions published so far. |
-| `step` | Control ticks since the run started, one per frame at `frame_rate`. |
-| `observation_ms` | Time to gather the last observation. |
-| `observation_age_ms` | Age of the last observation's frames. |
-| `inference_ms`, `max_inference_ms` | The last inference, and the longest of the last 100. |
-| `remaining_ms_at_arrival` | How much of the previous chunk was left when the last one arrived. |
-| `trimmed_step_count` | Actions of the last chunk skipped because their time had passed. |
-| `held_step_count` | Steps that repeated the last action because the chunk ran out. |
+`status()["run"]` reports progress while the policy drives the robot. It is `None` for the run's first second, then holds the metrics the run publishes each second on `{robot}/stats/inference`, with the fields listed in [Show metrics in the web app](#5-show-metrics-in-the-web-app): for example `publish_rate_hz`, the actions sent in the last second, and `inference_ms`, the last inference.
 
 The web app shows the same numbers live. Open the latency breakdown on the robot's page while the policy drives it: the Policy section shows where the model runs, how old its observations are, how long each inference takes, and how old the frames behind the robot's current actions are.
 
@@ -271,8 +297,9 @@ Every field is optional; the web app shows the ones you send:
 | Field | Description |
 |-------|-------------|
 | `policy`, `task` | The policy's name and the task it runs. |
-| `owner` | `"model"` while the policy drives, `"human"` while an operator has taken over. |
-| `host` | Where the policy runs: `provider`, `region` and `gpu`, for example `{"provider": "On-prem", "region": "London", "gpu": "RTX 4090"}`. |
+| `driver` | `"model"` while the policy drives, `"human"` while an operator has taken over. |
+| `region` | Where the policy runs, for example `"London"`. |
+| `is_paused` | `true` while the policy skips inference because an observation is stale. |
 | `relay_rtt_ms` | Round trip from your machine to its relay, from `session.relay_rtt()`. With the robot's own relay round trip, it gives the model-to-robot leg. |
 | `frame_rate` | The rate actions should reach the robot, in Hz. |
 | `observation_age_ms` | How old the oldest frame in the last observation was when inference started. |
@@ -282,10 +309,10 @@ Every field is optional; the web app shows the ones you send:
 | `action_age_ms` | Mean age of the frames behind the actions sent in the last second, at the moment each was sent. The web app adds the model-to-robot leg and shows it as glass-to-action. |
 | `publish_rate_hz` | Actions sent in the last second. |
 | `remaining_ms_at_arrival` | How much of the previous chunk was left when the last one arrived. |
-| `inference_delay_steps`, `chunk_length` | The real-time chunking delay the last inference was given, and the length of the current chunk. |
-| `trimmed_step_count`, `held_step_count` | Actions skipped because their time had passed, and steps that repeated the last action because the chunk ran out, in the last second. |
+| `inference_delay_steps`, `chunk_length` | The real-time chunking delay the last inference was given, and the length of the current chunk. The delay is the largest number of steps that ran between a recent refill's trigger and its chunk's adoption, frame wait included. |
+| `trimmed_step_count`, `idle_step_count` | Actions skipped because their time had passed, and steps with no action to send because the chunk ran out, in the last second. |
 | `cameras` | Per track: `age_ms`, the age of its newest frame, and `fps`, frames received in the last second. |
-| `state` | Per state topic: `age_ms`, the time since its last message. |
+| `state` | Per state topic: `age_ms`, the age of its newest message since it was published. |
 
 Glass-to-action is to a policy what glass-to-glass is to a teleoperator: how old the world was when the robot acted on it. Times are on the fabric clock, so they compare across machines. Keep each frame's capture time in step 1:
 
@@ -303,7 +330,7 @@ Then time each inference in step 4 and publish once a second from a thread:
 ```python
 import time
 
-metrics = {"policy": "my-policy", "host": {"provider": "On-prem", "region": "London", "gpu": "RTX 4090"}, "frame_rate": 30}
+metrics = {"policy": "my-policy", "region": "London", "frame_rate": 30}
 
 def publish_metrics() -> None:
     for _ in adamo.Rate(1):
