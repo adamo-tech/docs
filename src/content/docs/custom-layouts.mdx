@@ -133,6 +133,26 @@ def on_drive_widget(sample):
 
 The message is `{"version": "1.0", "action": {"name", "surfaceId", "sourceComponentId", "timestamp", "context"}}`, where `surfaceId` is the widget's name. Context values can read the state too, at the moment of the press. Pressing a button takes control of the robot first, as driving it would.
 
+### Clicking widgets in VR
+
+In VR, operators point a controller at a widget and press the trigger to click it. By default that works only while they are not driving, because while driving the trigger belongs to the robot, usually its gripper. Set `vrClicks` next to a widget's `components` to let operators click it while driving too:
+
+```json
+"drive": {
+  "vrClicks": "gripsReleased",
+  "components": [...]
+}
+```
+
+| `vrClicks` | When the trigger clicks the widget | Use it for |
+|---|---|---|
+| `"paused"` (default) | Only while the operator is not driving | Robots that move without the grips |
+| `"gripsReleased"` | Also while driving, when both grips are released | Robots that move only while a grip is squeezed |
+
+The grips are the inner buttons of the controllers. While a controller points at a `gripsReleased` widget, the widget is outlined, the button under the ray lights up, and the robot sees that controller's trigger as released until the operator points away and lets go of it. Poses, sticks and other buttons still reach the robot. Squeezing either grip cancels a click and gives the trigger back to the robot once it is let go.
+
+Use `gripsReleased` only if a released grip stops the robot: on a robot that follows the controllers all the time, it keeps moving while the operator aims at the widget.
+
 ## With an agent
 
 An agent can design the layout for you through Adamo's [MCP server](/mcp/): tell it which cameras and state keys your robot publishes, and ask for what you want, for example "a drive widget with a speedometer, the gear and a reset button, under the front camera".
