@@ -263,10 +263,24 @@ with adamo.Robot(name="yam-london") as robot:
 ### Layout
 
 ```python
-robot.set_layout(path: str | os.PathLike) -> None
+robot.set_layout(path: str | os.PathLike, name: str = "default") -> None
 ```
 
-Replace the robot's layout with the JSON file at `path`: its widgets and the tree of cameras and widgets its page opens on. See [Custom Layouts](/custom-layouts/) for the file and the `adamo layout` command.
+Set the robot's layout named `name` to the JSON file at `path`: its widgets, the tree of cameras and widgets its page shows, and their placement in VR. If the robot already has a layout named `name`, it is overwritten. The page opens on the layout named `default`.
+
+```python
+robot.show_layout(name: str) -> None
+```
+
+Show the layout named `name` to every operator of the robot, on their open pages and in VR, replacing the one they picked. Pages opened later show it too, until the robot's process ends. Raises `ValueError` if the robot has no layout with that name.
+
+```python
+robot.remove_layout(name: str) -> None
+```
+
+Remove the robot's layout named `name`. Raises `ValueError` if the robot has no layout with that name.
+
+See [Custom Layouts](/custom-layouts/) for the file, switching layouts live and the `adamo layout` command.
 
 ### Lifecycle
 

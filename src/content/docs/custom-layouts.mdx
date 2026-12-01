@@ -1,13 +1,13 @@
 ---
 title: "Custom Layouts"
-description: "Design the page operators see for a robot: where its cameras sit, and widgets that show its live state and send it commands."
+description: "Design the page operators see for a robot, on screen and in VR: where its cameras sit, and widgets that show its live state and send it commands."
 ---
 
 import { Tabs, TabItem } from "@astrojs/starlight/components";
 
 Operators drive better when the page is built for the robot. A custom layout puts the cameras that matter where operators look, cropped and sized to fill the screen, and adds widgets: panels that show the robot's live state, such as its speed, its battery or how many episodes are left, and buttons that send it commands, such as resetting an episode or starting a policy.
 
-A robot's layout is one JSON file: the tree of cameras and widgets its page opens on, and the widgets it places.
+A robot's layout is one JSON file: the tree of cameras and widgets its page opens on, where they sit in VR, and the widgets themselves.
 
 ```json title="layout.json"
 {
@@ -33,9 +33,10 @@ A robot's layout is one JSON file: the tree of cameras and widgets its page open
 | Field | What it holds |
 |---|---|
 | `layout` | The tree of cameras and widgets the robot's page opens on, or `null` to open on the operator's own layout. |
+| `vrLayout` | Where widgets and cameras sit in VR, or `null` for VR's own placement. |
 | `widgets` | The robot's widgets by name. A name uses only letters, digits, `_` and `-`. |
 
-Operators can still switch to their own layouts, and add any of the robot's widgets to them.
+Operators can still switch to their own layouts, and add any of the robot's widgets to them. A robot whose work changes can have [several layouts](#several-layouts) and switch between them live.
 
 ## Publishing a layout
 
@@ -63,10 +64,11 @@ To change a layout without starting the robot, use the `adamo` command. It signs
 
 ```bash
 adamo layout get forklift > layout.json    # the current layout
-adamo layout set forklift layout.json      # replace it
+adamo layout set forklift layout.json      # overwrite it
+adamo layout remove forklift               # remove it
 ```
 
-Setting a layout replaces the whole file, widgets and tree together, so a widget left out of it is deleted. An operate page that is already open shows the new layout after a reload. API keys, owners, admins and developers can set layouts; operators cannot.
+Setting a layout overwrites the whole previous one, so a widget left out of the file is deleted. An operate page that is already open shows the new layout after a reload. API keys, owners, admins and developers can set layouts; operators cannot.
 
 ## Arranging the page
 
@@ -87,6 +89,97 @@ The page is the operator's whole screen, so fill it. A camera keeps its aspect r
 - Rotate a camera mounted sideways.
 - Use `"fit": "cover"` when a small trim at the edges is fine.
 - Give leftover space to widgets, which stretch to any shape.
+
+## Arranging VR
+
+A screen and a headset need different layouts: on a screen, cameras and widgets share a page, while in VR a stereo camera can fill the operator's view and widgets float in front of it. `vrLayout` places each panel where it stays readable without hiding what the operator is doing:
+
+```json title="layout.json"
+{
+  "layout": {"row": [{"camera": "front", "weight": 3}, {"widget": "drive"}]},
+  "vrLayout": [
+    {"widget": "drive", "position": [0.45, 0.1, -0.8], "width": 0.32},
+    {"camera": "wrist", "position": [-0.45, -0.2, -0.8], "width": 0.3, "crop": {"right": 0.5}}
+  ],
+  "widgets": {"drive": {"components": [...]}}
+}
+```
+
+| Field | What it holds |
+|---|---|
+| `widget` or `camera` | The widget's name, or the video track's name. Each is listed at most once. |
+| `position` | The panel's center in meters from the operator's head: right (-1.2 to 1.2), up (-0.8 to 0.8) and back (-2 to -0.35, so ahead is negative). |
+| `width` | The panel's width in meters (0.2 to 1). |
+| `height` | For widgets, the smallest height in meters (0.12 to 0.8), three quarters of the width by default. The widget grows to fit its content. A camera keeps its aspect ratio. |
+| `crop`, `rotation` | For cameras, as in `layout`. |
+
+VR shows only the widgets listed. If any camera is listed, the Mono view shows only the listed cameras; otherwise it shows the cameras of the operator's own layout. Stereo views stay as they are, and the widgets show over every view.
+
+Operators choose whether panels follow their head or stay in place, and can move and resize them. Their changes last until you change that panel in `vrLayout`, or until they reset widget positions in the VR settings. In VR they can also switch between the robot's layouts, where **Robot default** is the one named `default`, and their own.
+
+## Several layouts
+
+One layout rarely suits everything a robot does. An operator driving a humanoid around a house wants its wrist cameras and grippers; once it sits in a car, they want the road and the speed. Give each context its own layout, and let the robot show the right one when the context changes, so operators never have to leave the controls to find it.
+
+Each layout has a name and a file of its own, with its own `layout`, `vrLayout` and `widgets`. `show_layout` switches to one:
+
+<Tabs syncKey="lang">
+<TabItem label="Python" icon="seti:python">
+
+```python
+robot.set_layout("house.json")               # named "default"
+robot.set_layout("car.json", name="car")
+
+if is_in_car:
+    robot.show_layout("car")
+else:
+    robot.show_layout("default")
+```
+
+</TabItem>
+<TabItem label="Rust" icon="seti:rust">
+
+```rust
+robot.set_layout(Path::new("house.json"))?;          // named "default"
+robot.set_named_layout("car", Path::new("car.json"))?;
+
+robot.show_layout(if is_in_car { "car" } else { "default" })?;
+```
+
+</TabItem>
+</Tabs>
+
+| Call | What it does |
+|---|---|
+| `set_layout(path, name="default")` | Sets the layout named `name` to the file. **If the robot already has a layout with that name, it is overwritten**, whoever set it: the previous file, its widgets and its VR placement are gone. |
+| `show_layout(name)` | Shows that layout to every operator of the robot. An unknown name raises an error that lists the robot's layouts. |
+| `remove_layout(name)` | Removes that layout. |
+
+A name uses only letters, digits, `_` and `-`. Layouts stay on the robot until they are removed, across restarts, so a layout you rename in code leaves the old name behind until you remove it. Without a name, every call and command means `default`, the layout the page opens on.
+
+### Switching live
+
+`show_layout` switches open pages and headsets at once, without reloading the page or leaving VR. Video streams that both layouts show keep playing, and the operator keeps control of the robot. If they are arranging panels at that moment, the arranging ends, and in VR they squeeze both grips to resume control.
+
+It also sets what pages opened later show, until the robot's process ends. After a restart, pages open on `default` until the robot calls `show_layout` again, and pages that are already open keep what they show.
+
+Operators keep the last word: every layout of the robot is in the layout menu, on the page and in VR, next to their own. What they pick stays until the robot shows a different layout. Showing the same layout again does not change what they picked.
+
+The first `show_layout` with a layout this process did not set asks the Adamo API for the robot's layouts. Later ones only send the name to operators, so call it as often as the context changes. The robot's [state](/state/) holds the name under the key `active_layout`, which is reserved for `show_layout`.
+
+### Widgets in several layouts
+
+Two layouts can define a widget with the same name differently, and each shows its own. An operator's own layout can place widgets from any of the robot's layouts; when several define the name, it shows the one from the layout the robot is showing.
+
+### From the command line
+
+The `adamo layout` commands take `--name`:
+
+```bash
+adamo layout set humanoid car.json --name car    # overwrites the layout named car
+adamo layout get humanoid --name car
+adamo layout remove humanoid --name car
+```
 
 ## Widgets
 
