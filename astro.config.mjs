@@ -10,7 +10,7 @@ const sections = (prefix) =>
       label: "Building Robots",
       items: ["control", "audio", "ros", "data", "recording", ...(prefix ? [] : ["training", "inference"]), "state", ...(prefix ? [] : ["custom-layouts"]), "discovery"],
     },
-    { label: "Operating Robots", items: ["web-interface", "operator"] },
+    { label: "Operating Robots", items: ["web-interface", "operator", ...(prefix ? [] : ["sign-in"])] },
     {
       label: "SDK References",
       items: [

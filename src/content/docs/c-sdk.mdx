@@ -143,6 +143,19 @@ size_t      adamo_session_org_len(const adamo_session_t *sess); // bytes, exclud
 
 `adamo_open_default` opens with the default transport. `adamo_open` is available when you need to select a specific transport. `adamo_open_mtls` is a deprecated compatibility alias; all three authenticate with mTLS. These generic sessions use the relay client role for pub/sub and receiving robot tracks. Robot constructors use the peer role required for robot publishing and direct connections. All three return `NULL` on failure. `adamo_session_free` is NULL-safe and closes the underlying connection if this was the last reference.
 
+To connect with a user's Adamo sign-in instead of an API key (1.0.31+), use `adamo_open_user`; see [Connecting as a Signed-In User](/sign-in/):
+
+```c
+adamo_session_t *adamo_open_user(const char *access_token,
+                                 const char *refresh_token,  // or NULL
+                                 const char *organization,   // or NULL
+                                 adamo_protocol_t protocol);
+int32_t adamo_session_refresh_token(const adamo_session_t *sess, char *buffer, uintptr_t buffer_len);
+int32_t adamo_session_set_access_token(const adamo_session_t *sess, const char *access_token);
+```
+
+`adamo_session_refresh_token` copies the current refresh token into `buffer` and returns its length without the terminator, `0` when the session has none, or `-1` on error. A buffer that is too small receives nothing; call again with one of at least the returned length plus one.
+
 `adamo_session_org` returns a NUL-terminated C string valid for the lifetime of the session. `adamo_session_org_len` is provided for callers that prefer length-prefixed reads.
 
 ---

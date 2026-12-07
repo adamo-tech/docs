@@ -56,6 +56,24 @@ impl Session {
 
 Open an authenticated session with an explicit transport. Use `Session::open_default` unless you need to select a specific transport.
 
+### `Session::connect_user`
+
+```rust
+impl Session {
+    pub fn connect_user(
+        access_token: &str,
+        refresh_token: Option<&str>,
+        organization: Option<&str>,
+        protocol: Protocol,
+    ) -> Result<Self>;
+
+    pub fn refresh_token(&self) -> Option<String>;
+    pub fn set_access_token(&self, access_token: &str) -> Result<()>;
+}
+```
+
+Open a session with a user's Adamo sign-in instead of an API key (1.0.31+). See [Connecting as a Signed-In User](/sign-in/) for how to get the tokens and how renewal works.
+
 ### `Session::open_mtls`
 
 ```rust

@@ -1,0 +1,217 @@
+---
+title: "Connecting as a Signed-In User"
+description: "Connect the SDK with a user's Adamo sign-in instead of an API key: get the access and refresh tokens, then pass them to connect_user"
+---
+
+import { Aside, Tabs, TabItem } from "@astrojs/starlight/components";
+
+API keys are the default and need none of this. An application whose users have Adamo accounts can instead connect each of them with their own sign-in, the way the web application does. The session then acts as that person, not as the organization's key, and ends when they sign out or leave the organization.
+
+It takes two steps:
+
+1. **Sign the user in** with Adamo's sign-in service. This gives your application an access token and a refresh token.
+2. **Connect** by passing both tokens to the SDK in place of an API key.
+
+Available from SDK **1.0.31** in the Rust, Python, C, C++ and Kotlin SDKs.
+
+<Aside type="note">
+Sign-in sessions are client sessions: pub/sub, control and receiving media. Robots connect with an API key, and inference, recordings and training calls also take an API key.
+</Aside>
+
+## Step 1: sign the user in
+
+Adamo's sign-in service is a [Supabase Auth](https://supabase.com/docs/guides/auth) server, so any Supabase client library works, as do plain HTTP requests.
+
+| | |
+|---|---|
+| Sign-in service URL | `https://rpdfgruzsixytbbzhnnj.supabase.co` |
+| Public client key | `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJwZGZncnV6c2l4eXRiYnpobm5qIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzA3MzE1NzQsImV4cCI6MjA4NjMwNzU3NH0.r1tOiqs3qxV-ElLlt5aZGEZNRQZ8Bsl2mFekadLcEWo` |
+
+The client key identifies the client and is not a secret; the web application ships the same one. Users sign in with Google, GitHub or an emailed link, the same ways as on the web application.
+
+<Aside type="caution" title="Your redirect address must be allowed">
+After signing in, the service only returns the user to addresses it has been told about. Send us the address your application returns to (for example `https://app.example.com/` or a desktop application's `http://localhost:<port>/`) and we will allow it. `http://localhost:5173` is already allowed, for development.
+</Aside>
+
+### With a login library
+
+```ts
+import { createClient } from "@supabase/supabase-js";
+
+const supabase = createClient(AUTH_URL, CLIENT_KEY, {
+  // The SDK renews this sign-in once it has the tokens. See "Token renewal".
+  auth: { autoRefreshToken: false },
+});
+
+await supabase.auth.signInWithOAuth({
+  provider: "google",
+  options: { redirectTo: "https://app.example.com/" },
+});
+
+// After the redirect back:
+const { data } = await supabase.auth.getSession();
+const { access_token, refresh_token } = data.session;
+```
+
+### With plain HTTP
+
+Send the user's browser to the authorize endpoint:
+
+```
+GET {AUTH_URL}/auth/v1/authorize?provider=google&redirect_to={your address, URL-encoded}
+```
+
+`provider` is `google` or `github`. After the user signs in, the browser returns to your address with the tokens in the URL fragment:
+
+```
+https://app.example.com/#access_token=eyJ...&refresh_token=...&expires_in=3600&token_type=bearer
+```
+
+Read `access_token` and `refresh_token` from the fragment, then remove it from the address bar. A desktop or command-line application does the same by listening on a `localhost` port and opening the system browser.
+
+### What you get
+
+| Token | Lifetime | Notes |
+|---|---|---|
+| `access_token` | About one hour | A JWT. Sent as `Authorization: Bearer ...` to the Adamo API. |
+| `refresh_token` | Until the user signs out | **Works once.** Each renewal returns the next one. |
+
+### Choosing an organization
+
+A user who belongs to exactly one organization needs nothing more. For a user in several, list them and pass the chosen `slug` or `id` when connecting:
+
+```sh
+curl https://api.adamohq.com/api/organizations \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+```json
+[{ "id": "…", "slug": "my-org", "name": "My Org", … }]
+```
+
+## Step 2: connect
+
+<Tabs>
+<TabItem label="Python">
+
+```python
+import adamo
+
+session = adamo.connect_user(access_token, refresh_token, organization="my-org")
+print(session.org)
+
+# Save this, not the token you passed in, to stay signed in across launches.
+saved = session.refresh_token
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust
+use adamo::{Protocol, Session};
+
+let session = Session::connect_user(
+    &access_token,
+    Some(&refresh_token),
+    Some("my-org"),
+    Protocol::default(),
+)?;
+
+let saved = session.refresh_token();
+```
+
+</TabItem>
+<TabItem label="C">
+
+```c
+adamo_session_t *sess = adamo_open_user(access_token, refresh_token, "my-org",
+                                        adamo_protocol_t_ADAMO_PROTOCOL_QUIC);
+if (!sess) { fprintf(stderr, "%s\n", adamo_last_error()); return 1; }
+
+char saved[2048];
+int32_t len = adamo_session_refresh_token(sess, saved, sizeof saved);
+```
+
+</TabItem>
+<TabItem label="C++">
+
+```cpp
+auto session = adamo::Session::open_user(access_token, refresh_token, "my-org");
+
+std::string saved = session.refresh_token();
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin
+val session = Session.connectUser(accessToken, refreshToken, organization = "my-org")
+
+val saved = session.refreshToken()
+```
+
+</TabItem>
+</Tabs>
+
+| SDK | Connect | Current refresh token | Replace the access token |
+|---|---|---|---|
+| Rust | `Session::connect_user(access, Some(refresh), organization, protocol)` | `session.refresh_token()` | `session.set_access_token(token)` |
+| Python | `adamo.connect_user(access, refresh=None, *, organization=None)` | `session.refresh_token` | `session.set_access_token(token)` |
+| C | `adamo_open_user(access, refresh, organization, protocol)` | `adamo_session_refresh_token(sess, buffer, len)` | `adamo_session_set_access_token(sess, token)` |
+| C++ | `adamo::Session::open_user(access, refresh = "", organization = "")` | `session.refresh_token()` | `session.set_access_token(token)` |
+| Kotlin | `Session.connectUser(accessToken, refreshToken = null, organization = null)` | `session.refreshToken()` | `session.setAccessToken(token)` |
+
+`organization` is a slug or ID. Leave it out (`None`, `NULL`, `""`, `null`) for a user who belongs to exactly one organization. A user in several gets an error that lists their organizations; a user who is not a member of the one named gets an error that lists the ones they can use.
+
+The session is known to the relay as that user. Signing out, or being removed from the organization, ends it within fifteen minutes.
+
+## Token renewal
+
+An access token lasts about an hour and a session usually lasts longer, so something has to renew the sign-in. Choose one of the two; never both.
+
+### The SDK renews (recommended)
+
+Pass the refresh token when connecting. The session renews the sign-in itself, well before the access token expires, and lasts until the user signs out.
+
+Because a refresh token works only once, two rules follow:
+
+- **Only the SDK may renew this sign-in.** Turn off your login library's automatic refresh once the tokens are handed over (`autoRefreshToken: false` in supabase-js). Otherwise the two invalidate each other's tokens and the user is signed out.
+- **Save the session's current refresh token**, not the one you first passed in, to keep the user signed in across launches. It changes at every renewal.
+
+### Your login library renews
+
+Pass no refresh token, and call `set_access_token` with every token your login library refreshes. If one arrives late the session is not ended at once: it keeps running on its current credentials and resumes renewing when a fresh token arrives. It closes only if none arrives within a few minutes of the old token expiring.
+
+A Rust application can also implement `AccessTokenSource` and open the session with `Session::connect_with_token_source(source, organization, protocol)`.
+
+For reference, the renewal request the SDK makes is:
+
+```sh
+curl -X POST "$AUTH_URL/auth/v1/token?grant_type=refresh_token" \
+  -H "apikey: $CLIENT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"refresh_token": "…"}'
+```
+
+```json
+{ "access_token": "eyJ…", "refresh_token": "…", "expires_in": 3600, … }
+```
+
+## Errors
+
+| Message | Cause |
+|---|---|
+| `an API key was passed where a user's sign-in token was expected` | An `ak_...` key was passed to `connect_user`. Connect with the API key instead. |
+| `the sign-in token was not accepted` | The access token is invalid or expired. Sign the user in again. |
+| `the sign-in token has expired` | No refresh token was given and no new token was passed to `set_access_token` in time. |
+| `the sign-in could not be renewed` | The user signed out, or something else used the refresh token. Sign the user in again. |
+| `this user belongs to several organizations; pass one of: …` | Pass `organization`. |
+| `this user is not a member of …` | Ask an owner of the organization to invite them. |
+
+## Environment variables
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `ADAMO_API_URL` | `https://api.adamohq.com` | The Adamo API the session connects through. |
+| `ADAMO_AUTH_URL` | The sign-in service URL above | The sign-in service the SDK renews against. |
+| `ADAMO_AUTH_KEY` | The public client key above | Client key sent with renewals. |

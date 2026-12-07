@@ -92,6 +92,7 @@ try {
 | Function | Use |
 |----------|-----|
 | `Session.connect(apiKey, protocol = Protocol.QUIC)` | An operator or application. |
+| `Session.connectUser(accessToken, refreshToken = null, organization = null, protocol = Protocol.QUIC)` | As `connect`, with a user's Adamo sign-in instead of an API key. See [Connecting as a Signed-In User](/sign-in/). |
 | `Session.connectDirect(apiKey, robot)` | As `connect`, then moves onto a direct path to `robot` when it offers one. Falls back to the relay; check `isDirect`. |
 | `Session.connectLocal(address, pairingKey)` | Straight to a robot on the local network. No account or internet. |
 | `Session.openRobot(apiKey, protocol, directFor, direct)` | A robot's session. Prefer [`Robot.open`](#robot). |
