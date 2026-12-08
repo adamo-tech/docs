@@ -203,7 +203,7 @@ let recording = Recording { tags: vec!["pick-place".to_owned(), "lab-2".to_owned
 
 ### Tasks
 
-Tasks turn teleoperation into labelled episodes, each with a prompt and an outcome. In Episodes mode, files follow the tasks the operator runs from the web app's task list (Settings, Tasks, "Show task list"). Starting a task opens a file. Stopping it with Success or Failure, or aborting it, closes the file with that outcome. See [Task Signals](/control/#task-signals).
+Tasks turn teleoperation into labelled episodes, each with a prompt and an outcome. In Episodes mode, files follow the tasks the operator runs from the web app's task list (Settings, Tasks, "Show task list"). Starting a task opens a file. Stopping it with Success or Failure, or aborting it, closes the file with that outcome. See [Task Signals](/control/#task-signals). Your own code can start and stop tasks as well, with [`robot.tasks()`](/control/#starting-and-stopping-tasks-from-the-sdk).
 
 ### Reducing recording size
 
