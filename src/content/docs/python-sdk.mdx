@@ -127,6 +127,7 @@ robot.attach_video(
     backend: str | None = None,         # "auto" or "hw_pipeline"
     allow_missing: bool = False,
     face_blur: bool | FaceBlur | None = None,
+    lens: Lens | tuple[Lens, Lens] | None = None,
 ) -> None
 ```
 
@@ -147,6 +148,8 @@ Omitting `encoder` selects a hardware encoder for `codec`, which is the recommen
 With `allow_missing=True` a track waits for a late or idle source until `close()`; otherwise it fails after ten seconds without a frame.
 
 `stereo_left=True` and `stereo_right=True` mark the two eyes of the robot's one two-track stereo pair. Both eyes need matching geometry, fps, codec, and bitrate settings. See [Stereo Cameras](/cameras/#stereo-cameras).
+
+`lens` publishes the camera's lens calibration so viewers can undistort the picture: one `Lens` for a mono track or an eye track, a `(left, right)` pair for a `stereo=True` track. See [Lens calibration](#lens-calibration).
 
 Encoded shared-memory input (MJPEG, H.264, H.265) and `passthrough` are not supported by the Python `Robot` in this release.
 
@@ -175,6 +178,7 @@ robot.video(
     backend: str | None = None,   # "auto" or "hw_pipeline"
     allow_missing: bool = False,
     face_blur: bool | FaceBlur | None = None,
+    lens: Lens | tuple[Lens, Lens] | None = None,
 ) -> VideoTrack
 ```
 
@@ -746,6 +750,34 @@ adamo.FaceBlur(
 ```
 
 `face_blur=True` uses the default settings; pass a `FaceBlur` to change them. See [Masking faces](/cameras/#masking-faces).
+
+---
+
+## Lens calibration
+
+```python
+robot.attach_video("front", device="/dev/video0", width=1280, height=800, lens=adamo.Lens.fisheye(K, D))
+```
+
+Publishes the camera's lens calibration with the track, so viewers can undistort the picture. The robot sends the picture as captured.
+
+```python
+adamo.Lens.fisheye(camera_matrix, distortion, *, calibrated_at=None, view=None, balance=None)
+adamo.Lens.pinhole(camera_matrix, distortion=None, *, calibrated_at=None, view=None, balance=None)
+adamo.Lens.from_ros(topic, *, timeout=10.0, view=None, balance=None)
+```
+
+| Argument | Meaning |
+|----------|---------|
+| `camera_matrix` | 3×3 `K` (numpy array, nested lists or ROS's flat 9 values), or `(fx, fy, cx, cy)`. |
+| `distortion` | `D` in any shape OpenCV returns it: 4 values for `fisheye` (`cv2.fisheye`); 0, 4, 5 or 8 for `pinhole` (`cv2.calibrateCamera`). |
+| `calibrated_at` | `(width, height)` the calibration was made at, when the track streams another size of the same aspect ratio. `K` is rescaled. |
+| `view` | Starting view: `"raw"`, `"undistorted"` or `"dome"`. Omitted, the viewer decides. |
+| `balance` | For `"undistorted"`: `0` crops to valid pixels, `1` keeps the whole field of view. |
+| `topic` | A `sensor_msgs/msg/CameraInfo` topic declared as a subscribe route in `enable_ros_control`. Read once, when the track is attached. |
+| `timeout` | Seconds `from_ros` waits for the first `CameraInfo`. |
+
+Mismatched coefficient counts, a principal point outside the image, a `calibrated_at` with another aspect ratio, and a single lens on a `stereo=True` track raise `ValueError` when the track is attached. See [Lens calibration](/cameras/#lens-calibration).
 
 ---
 

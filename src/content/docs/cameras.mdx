@@ -152,6 +152,131 @@ A robot carries one eye pair. Both eyes need the same `width`, `height`, `fps`, 
 
 For eyes you render or capture yourself with `robot.video(...)`, send both eyes of one moment back to back so their capture times match.
 
+## Lens Calibration
+
+Fisheye and wide-angle lenses bend straight lines. Give a track its lens
+calibration and the viewer straightens the picture itself. The robot still
+sends the picture exactly as the camera captured it, so the whole field of
+view reaches the viewer and the robot spends nothing on undistortion.
+
+Pass the calibration OpenCV gives you as `lens=`:
+
+<Tabs syncKey="lang">
+<TabItem label="Python" icon="seti:python">
+
+```python
+import numpy as np
+import adamo
+
+# From cv2.fisheye.calibrate()
+K = np.array([[285.7,   0.0, 640.3],
+              [  0.0, 285.9, 399.1],
+              [  0.0,   0.0,   1.0]])
+D = np.array([-0.0131, 0.0412, -0.0387, 0.0102])
+
+robot.attach_video(
+    "front", device="/dev/video0", width=1280, height=800,
+    lens=adamo.Lens.fisheye(K, D),
+)
+```
+
+</TabItem>
+<TabItem label="Rust" icon="seti:rust">
+
+```rust
+use adamo::{Lens, VideoOptions};
+
+let lens = Lens::fisheye([285.7, 285.9, 640.3, 399.1], [-0.0131, 0.0412, -0.0387, 0.0102]);
+let options = VideoOptions { width: 1280, height: 800, ..VideoOptions::default() }.with_lens(lens);
+robot.attach_v4l2_with_options("front", "/dev/video0", &options)?;
+```
+
+</TabItem>
+</Tabs>
+
+`lens=` works on `attach_video` and on caller-fed `video()` tracks.
+
+### Lens models
+
+Pick the constructor that matches how the camera was calibrated:
+
+| Constructor | Calibrated with | `D` |
+|-------------|-----------------|-----|
+| `Lens.fisheye(K, D)` | `cv2.fisheye.calibrate` | 4 values: `k1 k2 k3 k4` |
+| `Lens.pinhole(K, D)` | `cv2.calibrateCamera` | 4 or 5 values (`k1 k2 p1 p2 [k3]`), or 8 with `CALIB_RATIONAL_MODEL` |
+| `Lens.pinhole(K)` | an undistorted camera | none |
+| `Lens.from_ros(topic)` | a ROS camera driver | read from `sensor_msgs/CameraInfo` |
+
+`K` is the 3×3 camera matrix as a numpy array or nested lists, ROS's flat 9
+values, or `(fx, fy, cx, cy)`. `D` can be any shape OpenCV returns it in. A
+`D` of the wrong length for the constructor is an error, which catches a
+fisheye calibration passed to `pinhole` or the other way round.
+
+`Lens.from_ros` reads the first `CameraInfo` on the topic when the track is
+attached, waiting up to `timeout` seconds (10 by default). Declare the topic as
+a subscribe route of type `sensor_msgs/msg/CameraInfo` in `enable_ros_control`
+first. The calibration is read once; restart the track to pick up a new one.
+
+### Calibrated at another resolution
+
+`K` is in the pixels of the image it was calibrated on. If the track streams a
+different size, say so with `calibrated_at` and the SDK rescales `K`:
+
+```python
+# Calibrated at 2560x1600, streamed at 1280x800
+lens = adamo.Lens.fisheye(K, D, calibrated_at=(2560, 1600))
+```
+
+The aspect ratio must match: a different one means the camera crops, and a
+calibration cannot be rescaled through a crop. Recalibrate at the streamed
+aspect ratio instead. If `calibrated_at` is left out and the principal point
+`(cx, cy)` falls outside the streamed image, attaching fails and suggests
+`calibrated_at`.
+
+### Stereo
+
+Each eye of a [two-track stereo pair](#stereo-cameras) takes its own lens. A
+packed `stereo=True` track takes a `(left, right)` pair, with each `K` in one
+eye's pixels:
+
+```python
+robot.attach_video("head_left",  device="/dev/video0", stereo_left=True,  lens=adamo.Lens.fisheye(K_left, D_left))
+robot.attach_video("head_right", device="/dev/video2", stereo_right=True, lens=adamo.Lens.fisheye(K_right, D_right))
+
+robot.attach_video(
+    "head", pipeline=pipeline, width=2560, height=800,
+    stereo=True, stereo_layout=adamo.StereoLayout.SideBySide,
+    lens=(adamo.Lens.fisheye(K_left, D_left), adamo.Lens.fisheye(K_right, D_right)),
+)
+```
+
+A packed track without `stereo_layout` does not say how big each eye is, so
+pass `calibrated_at` on both lenses.
+
+### How the viewer shows it
+
+`view` picks the view a viewer starts in; the operator can still switch:
+
+| `view` | Shows |
+|--------|-------|
+| `"raw"` | The picture as captured. |
+| `"undistorted"` | A straightened view. `balance` runs from `0`, cropped to valid pixels, to `1`, keeping the whole field of view with black corners, as in OpenCV. |
+| `"dome"` | The picture mapped onto a hemisphere, in a headset. A straightened view stretches the edges more the wider the lens, and cannot reach 180° at all, so this is the way to see all of a fisheye's view. |
+
+```python
+lens = adamo.Lens.fisheye(K, D, view="undistorted", balance=0.3)
+```
+
+Left out, the viewer decides.
+
+<Aside type="note">
+The calibration travels in the track's metadata, next to the picture. A viewer
+that does not read it shows the picture as captured.
+</Aside>
+
+Depth tracks take no lens; give the depth camera's intrinsics to `Depth`
+instead. The C SDK does not expose lens calibration yet.
+
 ## Shared Memory (iceoryx2)
 
 Use shared memory when frames come from somewhere V4L2 can't see — a custom driver, a Python perception loop, an external bridge, or your own SDK code rendering frames in process.
