@@ -205,6 +205,14 @@ pub fn task_runner(&self, robot: &str) -> Result<TaskRunner<'_>>;
 
 Declare a [task runner](/state/#task-runs) — a looping subtask sequence with an idle gap between reps — published on `{robot}/state/task_run`.
 
+### `Session::tasks`
+
+```rust
+pub fn tasks(&self, robot: &str) -> Result<Tasks<'_>>;
+```
+
+The [tasks](/control/#starting-and-stopping-tasks-from-the-sdk) `robot` is recorded doing: start and stop an attempt, and edit the task list. See [`Tasks`](#tasksa).
+
 ### `Session::relay_rtt`
 
 ```rust
@@ -352,6 +360,27 @@ pub fn select(&self, task_set_id: &str, name: &str, subtasks: &[(&str, &str)]) -
 pub fn advance(&self) -> Result<()>;   // one pedal press
 pub fn reset(&self) -> Result<()>;     // back to idle without counting a rep
 ```
+
+---
+
+## `Tasks<'a>`
+
+The tasks a robot is recorded doing. `start` and `stop` mark a stretch of the recording as one attempt at a task and give it an outcome, on `{robot}/tasks/signal`. `list`, `add` and `remove` edit your organization's task list through the task REST API. See [Starting and stopping tasks from the SDK](/control/#starting-and-stopping-tasks-from-the-sdk).
+
+```rust
+pub struct Task { pub id: Option<String>, pub name: String, pub difficulty: Option<u8> }
+pub enum TaskOutcome { Success, Failure }
+
+pub fn list(&self) -> Result<Vec<Task>>;
+pub fn add(&self, name: &str, difficulty: u8, set_name: Option<&str>) -> Result<Task>;
+pub fn remove(&self, name: &str, set_name: Option<&str>) -> Result<bool>;
+pub fn start(&self, task: &Task) -> Result<()>;
+pub fn stop(&self, outcome: TaskOutcome) -> Result<bool>;   // false if no task was running
+pub fn abort(&self) -> Result<bool>;                        // end it with no outcome
+pub fn running(&self) -> Option<RunningTask>;
+```
+
+`Tasks` does not tell a policy what to do: see [Which task API to use](/control/#which-task-api-to-use).
 
 ---
 

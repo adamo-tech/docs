@@ -200,6 +200,7 @@ lease.release()
 ```kotlin
 suspend fun stateStore(robot: String): StateStore
 suspend fun taskRunner(robot: String): TaskRunner
+suspend fun tasks(robot: String): Tasks
 suspend fun log(robot: String, message: String, level: String = "info")
 suspend fun setPose(robot: String, x: Double, y: Double, z: Double, frame: String = "map", heading: Double? = null)
 suspend fun startInference(robot: String, policy: String, arguments: JSONObject = JSONObject(),
@@ -210,9 +211,11 @@ suspend fun startInference(robot: String, policy: String, arguments: JSONObject 
 
 `TaskRunner` has `select(taskSetId, name, subtasks)`, `advance()` and `reset()`.
 
+`Tasks` starts and stops the tasks a robot is recorded doing: `start(task)`, `stop(success)`, `abort()` and `running()`, with `list()`, `add(name, difficulty, setName)` and `remove(name, setName)` to edit the task list. See [Starting and stopping tasks from the SDK](/control/#starting-and-stopping-tasks-from-the-sdk).
+
 To watch a robot: `logs(robot)` is its log lines, `pose(robot)` its position reports and `stateChanges(robot)` each state key as it changes, all as flows; `state(robot, key)` reads one value now.
 
-`Inference` has `id`, `status()`, `setTask(task, timeout)` to hand a running policy a new task, and `stop()`.
+`Inference` has `id`, `status()`, `setTask(task, timeout)` to hand a running policy a new task, and `stop()`. `setTask` is the policy's instruction only and `Tasks` labels the recording only: see [Which task API to use](/control/#which-task-api-to-use).
 
 ---
 
@@ -250,7 +253,7 @@ With `direct` (the default), the robot also listens for viewers on its own netwo
 | `video(track, width, height, fps, bitrateKbps, minBitrateKbps, maxBitrateKbps, stateDirectory)` | A [`VideoPublisher`](#publishing-video). |
 | `audio(track, options, stateDirectory)` | An [`AudioPublisher`](#audio). |
 | `depth(track, width, height, options, fps, bitrateKbps, stateDirectory)` | A [`DepthTrack`](#depth). |
-| `stateStore()`, `taskRunner()`, `log(message, level)`, `setPose(…)` | As on `Session`, for this robot. |
+| `stateStore()`, `taskRunner()`, `tasks()`, `log(message, level)`, `setPose(…)` | As on `Session`, for this robot. |
 | `inference(policy, arguments, regions)` | Runs a hosted policy against this robot. |
 | `sendRumble(rumble)` | Asks the operator's gamepad to rumble. |
 | `startRecording()`, `stopRecording()` | Record from now until stopped, whoever is in control. |

@@ -69,6 +69,8 @@ The task is the robot's [state](/state/) `task`, on `{robot}/state/task`: `robot
 session.subscribe(f"{ROBOT}/state/task", callback=lambda sample: latest.update(task=sample.payload.decode()))
 ```
 
+This task is the policy's instruction and nothing else. It does not mark a task in the recording or save a task run: that is `robot.tasks()`, with `tasks.start` and `tasks.stop`, which in turn tells the policy nothing. See [Which task API to use](/control/#which-task-api-to-use) for the difference and for using both together.
+
 ## Choosing the region
 
 Every action travels from the GPU to the robot, so a distant GPU adds that distance to every step. By default the run takes a GPU on the robot's continent, and looks further out only when none is free there. To keep it closer, list the regions it may use, nearest first:
@@ -136,7 +138,7 @@ def on_chunk(sample):
 |--------|-------------|
 | `status()` | A dict: `policy` (`"waiting"`, `"loading"`, `"ready"`, then `"stopped"`), `run`, `last_stop`, `policy_error`, `start_pending`, `waiting_for`. |
 | `wait()` | Blocks until the run stops. Raises `RuntimeError` if the policy failed. Until the robot has published every key the policy reads, the run waits, and `status()["waiting_for"]` names the keys still missing. |
-| `set_task(task)` | Gives the policy a new task and returns once the policy has taken it. See [Changing the task](#changing-the-task). |
+| `set_task(task)` | Gives the policy a new task and returns once the policy has taken it. See [Changing the task](#changing-the-task). Not the same as [`tasks.start`](/control/#which-task-api-to-use), which labels the recording. |
 | `stop()` | Stops the run. Leaving the `with` block or `robot.close()` also stops it. |
 | `id` | The run's id. |
 

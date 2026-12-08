@@ -58,6 +58,7 @@ import adamo
 | `Subscriber` / `CallbackSubscriber` | Pull and callback subscription handles. |
 | `ControlSample` | One operator control message delivered to `Robot.on`. |
 | `StateStore` / `TaskRunner` | Robot state and task runs, from `Robot.state_store()` / `Robot.task_runner()`. |
+| `Tasks` | Start and stop the tasks a robot is recorded doing, and edit the task list, from `Robot.tasks()`. |
 | `state_topic(robot, key)` / `state_topic_all(robot)` | `{robot}/state/{key}` and `{robot}/state/**`. |
 | `Recording` / `ControllerMask` | What the Adamo data service records for this robot. |
 | `Recordings` / `RecordingInfo` / `Export` / `Struct` | List, download and export your organization's recordings. See [Recording and Exporting Data](/recording/). |
@@ -227,14 +228,15 @@ receive tracks published on this robot, such as an operator's microphone;
 `frame.samples` is an int16 NumPy array shaped `(frames, channels)`. See
 [Streaming Audio](/audio/).
 
-### State and task runs
+### State, task runs and tasks
 
 ```python
 robot.state_store() -> StateStore    # this robot's state on {robot}/state/**
 robot.task_runner() -> TaskRunner    # this robot's task run on {robot}/state/task_run
+robot.tasks() -> Tasks               # the tasks this robot is recorded doing, on {robot}/tasks/signal
 ```
 
-See [Robot State](/state/).
+See [Robot State](/state/) and [`Tasks`](#tasks).
 
 ### Recording
 
@@ -259,7 +261,7 @@ with adamo.Robot(name="yam-london") as robot:
         run.wait()
 ```
 
-`Inference.status()` returns a dict, `wait()` blocks until the run stops, `set_task(task)` gives the policy its next task, and `stop()` ends it. See [Cloud Inference](/inference/) for the keys a policy reads and writes, the control messages it publishes, and the HTTP calls.
+`Inference.status()` returns a dict, `wait()` blocks until the run stops, `set_task(task)` gives the policy its next task, and `stop()` ends it. `set_task` is the policy's instruction only; to label the recording, use [`Tasks`](#tasks). See [Cloud Inference](/inference/) for the keys a policy reads and writes, the control messages it publishes, and the HTTP calls.
 
 ### Layout
 
@@ -603,6 +605,24 @@ runner.select(task_set_id: str, name: str, subtasks) -> None
 runner.advance() -> None    # one pedal press; ValueError before any set is selected
 runner.reset() -> None      # back to idle without counting a rep
 ```
+
+## `Tasks`
+
+```python
+tasks = robot.tasks()
+tasks.list() -> list[dict]                                             # every task: {"id", "name", "difficulty"}
+tasks.add(name: str, difficulty: int = 1, set_name: str | None = None) -> dict
+tasks.remove(name: str, set_name: str | None = None) -> bool           # whether a task was removed
+tasks.start(task: str | dict) -> None                                  # a dict from list() or add(), or a name
+tasks.stop(outcome: str = "success") -> bool                           # "success" or "failure"; False if no task was running
+tasks.abort() -> bool                                                  # end it with no outcome
+tasks.running() -> dict | None                                         # {"task_id", "task_name", "difficulty", "started_at_us", "source"}
+tasks.robot -> str
+```
+
+The tasks a robot is recorded doing. `start` and `stop` mark a stretch of the recording as one attempt at a task and give it an outcome, with the same signals as the web app. `list`, `add` and `remove` edit your organization's task list through the task REST API. See [Starting and stopping tasks from the SDK](/control/#starting-and-stopping-tasks-from-the-sdk).
+
+`Tasks` does not tell a policy what to do. That is `task` in `Robot.inference` and `Inference.set_task`: see [Which task API to use](/control/#which-task-api-to-use).
 
 ---
 

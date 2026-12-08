@@ -628,12 +628,14 @@ reliably (`DATA` priority), as UTF-8 JSON:
   "action": "start",
   "task_id": "d69c5a80-9f03-4d8a-b32a-3819cd00a7c9",
   "task_name": "Solder my own hand",
+  "difficulty": 3,
+  "source": "web:4f1a9c2e",
   "ts": 1780686715804,
   "capture_time_us": 1780686715804120
 }
 ```
 
-`action` is `"start"`, `"stop"` (with an `outcome` of `"success"` or `"failure"`), `"abort"`, `"next"` or `"discard"`; the data service ends a task on `"stop"` or `"abort"`. `capture_time_us` is the capture time of the video frame the operator saw when acting. `task_id` is the task's UUID (matches the task in the web app); `task_name` is the human-readable label (may be absent); `ts` is `Date.now()` in milliseconds. Subscribe to `*/tasks/signal` to catch every robot in the org — the robot is the first key segment.
+`action` is `"start"`, `"stop"` (with an `outcome` of `"success"` or `"failure"`), `"abort"`, `"next"` or `"discard"`; the data service ends a task on `"stop"` or `"abort"`. `capture_time_us` is the capture time of the video frame the operator saw when acting. `task_id` is the task's UUID (matches the task in the web app); `task_name` is the human-readable label (may be absent); `ts` is `Date.now()` in milliseconds. `difficulty` is the task's difficulty from 1 to 5, and `source` names the sender: `web:…` for a browser, `sdk:…` for the SDK. Both may be absent. A signal from the SDK has no `ts`, and its `task_id` is null when the task was started by name. Subscribe to `*/tasks/signal` to catch every robot in the org — the robot is the first key segment.
 
 <Tabs syncKey="lang">
 <TabItem label="Python" icon="seti:python">
@@ -689,6 +691,81 @@ adamo_subscribe_cb(sess, "*/tasks/signal", on_task, NULL);
 </TabItem>
 </Tabs>
 
+### Starting and stopping tasks from the SDK
+
+Your own code can run tasks in place of the operator, for example a script that resets the scene, starts the task and stops it when a check passes. `robot.tasks()` publishes the same signals as the web app, so recordings split and label the same way and the web app shows the task as running.
+
+<Tabs syncKey="lang">
+<TabItem label="Python" icon="seti:python">
+
+```python
+tasks = robot.tasks()
+task = tasks.add("Stack the cups", difficulty=3, set_name="Bottles")
+
+tasks.start(task)
+wait_until_done()
+tasks.stop("success")    # or "failure"; tasks.abort() ends it with no outcome
+```
+
+</TabItem>
+<TabItem label="Rust" icon="seti:rust">
+
+```rust
+use adamo::TaskOutcome;
+
+let tasks = session.tasks("my-arm")?;
+let task = tasks.add("Stack the cups", 3, Some("Bottles"))?;
+
+tasks.start(&task)?;
+wait_until_done();
+tasks.stop(TaskOutcome::Success)?;    // or TaskOutcome::Failure; tasks.abort()? ends it with no outcome
+```
+
+</TabItem>
+<TabItem label="C" icon="seti:c">
+
+```c
+adamo_tasks_t *tasks = adamo_tasks_declare(sess, "my-arm");
+adamo_tasks_add(tasks, "Stack the cups", 3, "Bottles");
+
+adamo_tasks_start(tasks, NULL, "Stack the cups", 3);   /* task id (or NULL), name, difficulty (0 for none) */
+wait_until_done();
+adamo_tasks_stop(tasks, true);                         /* false for a failure; adamo_tasks_abort(tasks) for no outcome */
+adamo_tasks_free(tasks);
+```
+
+</TabItem>
+</Tabs>
+
+`wait_until_done` stands for your own check.
+
+- **`start`** takes a task from `add` or `list`, or only a name. It does not look the task up: a task started by name is recorded under that name. A `start` while a task runs ends that task and starts the new one.
+- **`stop`** ends the task as a success or a failure, and **`abort`** ends it with no outcome. Both return `False` when no task was running. A successful `stop` of a task that has an id saves the run, which the web app's task run analytics count.
+- **`running`** is the task in progress, whether this process, another one or a browser started it. A robot has one running task, kept on the retained `{robot}/state/running_task`.
+- **`add`** puts a task in your organization's task list, in the set named `set_name`, which is created if it does not exist. If that set already has a task with this name, `add` overwrites its difficulty. **`remove`** deletes the task with this name in this set, and **`list`** returns every task. Without `set_name`, `add` and `remove` use the set named `default`. These three call the [task REST API](#managing-tasks-programmatically) with the session's own credentials.
+
+### Which task API to use
+
+Three things on a robot are called a task. They are independent, and each has its own key:
+
+| You want to | Use | Key |
+|---|---|---|
+| Label a stretch of a recording as one attempt at a named task, with an outcome | `robot.tasks()`: `start`, `stop`, `abort` (or the web app) | `{robot}/tasks/signal` |
+| Tell a running policy what to do | `robot.inference(task=...)` and [`Inference.set_task`](/inference/#changing-the-task) | `{robot}/state/task` |
+| Step through an ordered list of subtasks on a pedal, counting reps | [`robot.task_runner()`](/state/#task-runs) | `{robot}/state/task_run` |
+
+`tasks.start` is about the data: it names what the robot is attempting so the recording can be cut into labelled episodes, and the name becomes the episode's prompt when you train on it. It does not change what a policy does. `Inference.set_task` is about the policy: it is the instruction the policy is conditioned on while it runs. It marks nothing in the recording.
+
+To record a policy's attempts as labelled episodes, use both:
+
+```python
+tasks = robot.tasks()
+with robot.inference("my-fine-tuned-policy/final", task="stack the cups") as run:
+    tasks.start("Stack the cups")
+    wait_until_done()
+    tasks.stop("success")
+```
+
 ### Managing tasks programmatically
 
 Tasks and sets are normally created in the web app, but you can also manage them over a small REST API — handy for pre-creating a set before a collection run so the `task_id` is known up front. Authenticate with your **org API key** (the same `ak_…` key the SDKs use): exchange it for a short-lived bearer token, then call the task endpoints. The token response also gives you your `org_id`.
@@ -707,9 +784,11 @@ All endpoints are under `https://api.adamohq.com/api/orgs/{org_id}` and take/ret
 | `POST` | `/task-sets` | `{name, position?}` | Create a set |
 | `GET` | `/task-sets/{set_id}` | — | Get one set with its tasks |
 | `DELETE` | `/task-sets/{set_id}` | — | Delete a set (and its tasks) |
-| `POST` | `/task-sets/{set_id}/tasks` | `{name, position?}` | Add a task |
-| `PATCH` | `/task-sets/{set_id}/tasks/{task_id}` | `{name?, position?}` | Rename / reorder a task |
+| `POST` | `/task-sets/{set_id}/tasks` | `{name, position?, difficulty?}` | Add a task. `difficulty` is 1 to 5 and defaults to 1 |
+| `PATCH` | `/task-sets/{set_id}/tasks/{task_id}` | `{name?, position?, difficulty?}` | Rename or reorder a task, or change its difficulty |
 | `DELETE` | `/task-sets/{set_id}/tasks/{task_id}` | — | Remove a task |
+| `PUT` | `/task-sets/tasks` | `{set_name, name, difficulty?}` | Add a task by name, or overwrite its difficulty if the set has a task with this name. Creates the set if needed |
+| `DELETE` | `/task-sets/tasks?set_name=&name=` | — | Remove a task by name. Returns how many were removed |
 
 ```bash
 # Create a set, then add a task to it
