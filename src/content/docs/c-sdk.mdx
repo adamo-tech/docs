@@ -398,24 +398,6 @@ void adamo_task_runner_free(adamo_task_runner_t *runner);
 
 A looping subtask sequence with an idle gap between reps, published on `{robot}/state/task_run`. `ids` / `names` are parallel arrays of `count` strings. Wire your pedal to `adamo_task_runner_advance`. See [Task Runs](/state/#task-runs).
 
-## Tasks
-
-```c
-adamo_tasks_t *adamo_tasks_declare(const adamo_session_t *sess, const char *robot);
-
-int32_t adamo_tasks_add(const adamo_tasks_t *tasks, const char *name, uint8_t difficulty, const char *set_name);
-int32_t adamo_tasks_remove(const adamo_tasks_t *tasks, const char *name, const char *set_name);  // 1 if a task was removed
-int32_t adamo_tasks_start(const adamo_tasks_t *tasks, const char *task_id, const char *task_name, uint8_t difficulty);
-int32_t adamo_tasks_stop(const adamo_tasks_t *tasks, bool success);   // 0 if no task was running
-int32_t adamo_tasks_abort(const adamo_tasks_t *tasks);                // end it with no outcome
-int32_t adamo_tasks_is_running(const adamo_tasks_t *tasks);
-void adamo_tasks_free(adamo_tasks_t *tasks);
-```
-
-The tasks a robot is recorded doing. `adamo_tasks_start` and `adamo_tasks_stop` mark a stretch of the recording as one attempt at a task and give it an outcome, on `{robot}/tasks/signal`. `task_id` and `set_name` may be `NULL`, and a `difficulty` of 0 in `adamo_tasks_start` sends none. `adamo_tasks_add` and `adamo_tasks_remove` edit your organization's task list through the task REST API. Each returns -1 on error. See [Starting and stopping tasks from the SDK](/control/#starting-and-stopping-tasks-from-the-sdk).
-
-This does not tell a policy what to do: see [Which task API to use](/control/#which-task-api-to-use).
-
 ## Fabric time
 
 ```c
