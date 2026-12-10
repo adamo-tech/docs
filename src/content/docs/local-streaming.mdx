@@ -13,7 +13,11 @@ You need:
 
 - Adamo Python SDK **1.0.18** or later on the robot.
 - A browser with WebTransport: Chrome, Edge, or the Meta Quest browser.
-- A network path from the browser to the robot, such as the same LAN or a VPN like Tailscale.
+- The browser and the robot on the same local network.
+
+:::caution[Use local mode on the same network]
+Local mode works best when the browser and the robot are on the same local network. Over Tailscale or another VPN it is about 50x slower than the Adamo relays, so for a robot that isn't on your local network, stream through the relays instead by giving the robot an API key (see the [quickstart](/quickstart/)).
+:::
 
 ## Stream from the robot
 
