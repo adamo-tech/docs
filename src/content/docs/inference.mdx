@@ -3,351 +3,257 @@ title: "Cloud Inference"
 description: "Run a policy on Adamo's GPUs to drive your robot."
 ---
 
-Run your policy on Adamo's hosted GPUs to drive your robot remotely. The robot streams its cameras and state, and receives actions on its control channels.
+
+Run a policy on the cloud on Adamo's GPUs to drive your robots. The robot streams its cameras and state, and receives actions on its control channels.
 
 ```python
 robot.inference(policy: str, *, regions: list[str] = [], stale_observation_seconds: float | None = 2.0, **arguments) -> Inference
 ```
 
-`robot.inference` runs a policy on Adamo's GPUs and drives your robot with it. `policy` is a path you [saved weights or a state at](/training/#saving-states-and-policies), or the name of a model Adamo serves:
+`policy` is a path you [saved weights at](/training/#saving-states-and-policies), or a model Adamo hosts.
 
 ```python
 with robot.inference("my-fine-tuned-policy/final", task="stack four cubes") as run:
     run.wait()
 ```
 
-Saved weights know which tracks and topics to read and where to publish, so they need only a `task`. A served model without its own mapping also takes `images`, `state`, `action` and `frame_rate`:
+A hosted model also takes `images`, `state`, `action` and `frame_rate`, which map its inputs and outputs to your robot's keys. This is not needed for models you've fine-tuned.
 
 ```python
 robot.inference(
-    "physical-intelligence/pi0.5-libero", task="pick up the black bowl and place it on the plate",
-    images=["cam"], state=["proprioception/joints"], action=["control/openpi.action"], frame_rate=20,
+    "nvidia/GR00T-N1.7-DROID", task="put the marker in the cup",
+    images=["exterior", "wrist"], state=["proprioception/state"], action=["control/joints.positions"], frame_rate=15,
 )
 ```
 
-| Model | Arguments | Description |
-|-------|-----------|-------------|
-| `physical-intelligence/pi0.5` | `task`, `images`, `state`, `action`, `frame_rate` | pi0.5 (Physical Intelligence) base model. |
-| `physical-intelligence/pi0.5-libero` | `task`, `images`, `state`, `action`, `frame_rate` | pi0.5 (Physical Intelligence) fine-tuned on LIBERO. |
-| `physical-intelligence/pi0.5-droid` | `task`, `images`, `state`, `action`, `frame_rate` | pi0.5 (Physical Intelligence) fine-tuned on DROID for the Franka. It reads an exterior and a wrist camera and a state of 7 joint positions and the gripper position, and its actions are 7 joint velocities and a gripper position, at 15 Hz. |
-| `abc/dit-bottles` | `task` | [ABC](https://abc.bot)-DiT for the bimanual YAM trained on the ABC sim. |
-| `robocurve/pi0.5-yam` | `task`, `images`, `state`, `action`, `frame_rate` | pi0.5 fine-tuned by robocurve for bimanual YAM. |
-| `allenai/MolmoAct2-BimanualYAM` | `task`, `images`, `state`, `action`, `frame_rate` | MolmoAct2 (AllenAI) fine-tuned for bimanual YAM. |
-| `allenai/MolmoAct2-DROID` | `task`, `images`, `state`, `action`, `frame_rate` | MolmoAct2 (AllenAI) fine-tuned for the DROID Franka. |
-| `allenai/MolmoAct2-SO100_101` | `task`, `images`, `state`, `action`, `frame_rate` | MolmoAct2 (AllenAI) fine-tuned for SO-100/101. |
-| `vernerobotics/v0.5-libero` | `task`, `images`, `state`, `action`, `frame_rate` | Verne V0.5 (Verne Robotics) fine-tuned on the LIBERO simulator. It reads the wrist and agent-view cameras, upright, and a state of the hand pose the controller is driving to (position, then axis-angle rotation) and the gripper, 1 open and 0 closed. Its actions are the hand pose to reach next and the gripper, in the same layout, at 20 Hz. Turn each target into LIBERO's end-effector delta from the measured hand pose, as Verne's LIBERO example does. |
-| `vernerobotics/v0.5-robotwin` | `task`, `images`, `state`, `action`, `frame_rate` | Verne V0.5 (Verne Robotics) fine-tuned on the RoboTwin 2.0 simulator's aloha-agilex robot. It reads the left wrist, right wrist and head cameras and a state of each arm's 6 joints and gripper, left then right, then the left and right end-effector poses as RoboTwin gives them (position, then quaternion w first). Its actions are each arm's 6 joints and gripper, at 50/3 Hz (`frame_rate=50 / 3`). |
-| `black-forest-labs/flux-3-action-droid` | `task`, `images`, `state`, `action`, `frame_rate` | FLUX 3 Action (Black Forest Labs), a world action model fine-tuned on DROID for the Franka. It reads the wrist, left exterior and right exterior cameras, in that order, and a state of 7 joint positions and the gripper closed fraction, and its actions are 7 joint positions and the gripper closed fraction, at 15 Hz. It does not use real-time chunking. FLUX Kommunity License. |
-| `black-forest-labs/flux-3-action-so101` | `task`, `images`, `state`, `action`, `frame_rate` | FLUX 3 Action (Black Forest Labs) fine-tuned for SO-101, a base to adapt to a task rather than a zero-shot policy. It reads a scene and a wrist camera, in that order, and a state of 5 joint positions in degrees and the gripper in percent, as LeRobot reads a calibrated SO-101, and its actions are the same 6 values. Run it at `frame_rate=30`: it conditions on the last 8 ticks and the actions it sent. It does not use real-time chunking. FLUX Kommunity License. |
-| `openwam/OpenWAM-Alpha-LIBERO` | `task`, `images`, `state`, `action`, `frame_rate` | [OpenWAM](https://openwam-official.github.io/)-α fine-tuned on LIBERO. It reads the agent view and wrist cameras, turned upright as in openpi's LIBERO example, and the same state and actions as `physical-intelligence/pi0.5-libero`: the end-effector position and axis-angle and the two finger positions, then end-effector deltas and a gripper command, at 20 Hz. |
-| `openwam/OpenWAM-Alpha-RoboTwin` | `task`, `images`, `state`, `action`, `frame_rate` | [OpenWAM](https://openwam-official.github.io/)-α fine-tuned on the RoboTwin 2.0 simulator's aloha-agilex robot. It reads the head, left wrist and right wrist cameras, in that order, and the same state as `vernerobotics/v0.5-robotwin`. Its actions are each arm's end-effector pose and gripper, left then right, as RoboTwin's `take_action(action, action_type="ee")` takes them. |
-| `runwayml/praxis-1-droid` | `task`, `images`, `state`, `action`, `frame_rate` | Praxis-1 (Runway), a world action model fine-tuned on DROID for the Franka. It reads an exterior and a wrist camera, in that order, cropped to 16:9, and a state of the flange pose in the robot base frame (position in metres, then quaternion w first) and the gripper closed fraction. Its actions are the commanded flange pose and gripper in the same 8 values, at 15 Hz. Apache 2.0. |
-| `runwayml/praxis-1-yam` | `task`, `images`, `state`, `action`, `frame_rate` | Praxis-1 (Runway) fine-tuned for bimanual YAM. It reads a top, a left wrist and a right wrist camera, in that order, cropped to 16:10, and a state of each arm's tool pose in the rig frame (position in metres, then quaternion w first) and gripper (0 open), left then right. Its actions are the commanded poses and grippers in the same 16 values, at 15 Hz. Apache 2.0. |
+## Hosted models
+
+A hosted model runs zero-shot on the robot it was trained for. For another robot or task, fine-tune one of the [base models](/training/#base-models) and run your saved weights. Cameras are listed in the order the model reads them.
+
+### pi0.5
+
+| Checkpoint | Robot, inputs and actions |
+|------------|---------------------------|
+| `physical-intelligence/pi0.5` | Base model. |
+| `physical-intelligence/pi0.5-droid` | DROID Franka. Exterior and wrist cameras; 7 joint positions and the gripper; 7 joint velocities and the gripper, at 15 Hz. |
+| `physical-intelligence/pi0.5-libero` | LIBERO sim. Agent view and wrist cameras, upright as in openpi's LIBERO example; end-effector position, axis-angle and 2 fingers; end-effector deltas and a gripper command, at 20 Hz. |
+| `robocurve/pi0.5-yam` | Bimanual YAM, fully fine-tuned by robocurve. Gemma license. |
+
+### GR00T N1.7
+
+| Checkpoint | Robot, inputs and actions |
+|------------|---------------------------|
+| `nvidia/GR00T-N1.7` | Base model, run through its pretrained DROID head with the inputs and actions of `nvidia/GR00T-N1.7-DROID`. It also sees each camera 15 steps back. |
+| `nvidia/GR00T-N1.7-DROID` | DROID Franka. Exterior and wrist cameras; 7 joint positions, the gripper (0 open, 1 closed) and DROID's cartesian position (metres, then XYZ Euler); 7 joint positions and the gripper, 0 or 1, at 15 Hz. |
+| `nvidia/GR00T-N1.7-LIBERO` | LIBERO-10. As `physical-intelligence/pi0.5-libero`. |
+
+### MolmoAct2
+
+| Checkpoint | Robot, inputs and actions |
+|------------|---------------------------|
+| `allenai/MolmoAct2` | Base model, run through its pretrained DROID head with the inputs and actions of `allenai/MolmoAct2-DROID`. |
+| `allenai/MolmoAct2-BimanualYAM` | Bimanual YAM. |
+| `allenai/MolmoAct2-DROID` | DROID Franka. |
+| `allenai/MolmoAct2-SO100_101` | SO-100/101. |
+
+### FLUX 3 Action
+
+| Checkpoint | Robot, inputs and actions |
+|------------|---------------------------|
+| `black-forest-labs/flux-3-action-droid` | DROID Franka. Wrist, left exterior and right exterior cameras; 7 joint positions and the gripper closed fraction; the same 8 values, at 15 Hz. Step-distilled to 1 step. |
+| `black-forest-labs/flux-3-action-droid-full` | As `black-forest-labs/flux-3-action-droid`, undistilled: 4 steps with guidance. The one to fine-tune. |
+| `black-forest-labs/flux-3-action-so101` | SO-101, a base to adapt rather than a zero-shot policy. Scene and wrist cameras; 5 joint positions in degrees and the gripper in percent, as LeRobot reads them; the same 6 values. Run it at 30 Hz: it conditions on the last 8 ticks. |
+
+### Praxis-1
+
+| Checkpoint | Robot, inputs and actions |
+|------------|---------------------------|
+| `runwayml/praxis-1-droid` | DROID Franka. Exterior and wrist cameras, cropped to 16:9; the flange pose in the base frame (metres, then quaternion w first) and the gripper closed fraction; the same 8 values, at 15 Hz. |
+| `runwayml/praxis-1-yam` | Bimanual YAM. Top, left wrist and right wrist cameras, cropped to 16:10; each arm's tool pose in the rig frame (metres, then quaternion w first) and gripper (0 open), left then right; the same 16 values, at 15 Hz. |
+
+### OpenWAM-α
+
+| Checkpoint | Robot, inputs and actions |
+|------------|---------------------------|
+| `openwam/OpenWAM-Alpha-LIBERO` | LIBERO sim. As `physical-intelligence/pi0.5-libero`. |
+| `openwam/OpenWAM-Alpha-RoboTwin` | RoboTwin 2.0 aloha-agilex. Head, left wrist and right wrist cameras; the state of `vernerobotics/v0.5-robotwin`; each arm's end-effector pose and gripper, left then right, for `take_action(action, action_type="ee")`. |
+
+### Verne V0.5
+
+| Checkpoint | Robot, inputs and actions |
+|------------|---------------------------|
+| `vernerobotics/v0.5-libero` | LIBERO sim. Wrist and agent view cameras, upright; the hand pose the controller drives to (position, then axis-angle) and the gripper (1 open); the next hand pose and gripper, at 20 Hz. Turn each into LIBERO's delta from the measured pose. |
+| `vernerobotics/v0.5-robotwin` | RoboTwin 2.0 aloha-agilex. Left wrist, right wrist and head cameras; each arm's 6 joints and gripper, left then right, then both end-effector poses (position, then quaternion w first); each arm's 6 joints and gripper, at 50/3 Hz. |
+
+### ABC-DiT
+
+| Checkpoint | Robot, inputs and actions |
+|------------|---------------------------|
+| `abc/dit-bottles` | Bimanual YAM, trained on the ABC sim. Takes only `task`. |
 
 ## Changing the task
 
-A long job is a sequence of steps, and a policy trained on single steps does best when it is given one at a time: pick up the red cube, then place it in the red box. `run.set_task` gives the running policy its next step without restarting it, so a planner, such as a vision-language model watching the cameras, can steer the robot through the job.
+`run.set_task` gives the running policy a new task, so a planner can steer the robot:
 
 ```python
 with robot.inference("sort-cubes/gr00t-pick-place/final", task="pick up the red cube") as run:
-    for task in ["place the red cube in the red box", "pick up the blue cube", "place the blue cube in the blue box"]:
+    for task in ["place the red cube in the red box", "pick up the blue cube"]:
         wait_until_done()
         run.set_task(task)
 ```
 
-`wait_until_done` stands for your own check, for example a vision-language model asked about the latest frame. `set_task` returns once the policy has taken the new task, and raises if the run stops first. The policy does not wait for its current chunk to run out: it starts a chunk for the new task at once, so the robot changes course after one inference without stopping. A model with real-time chunking conditions that chunk on the actions the robot is still executing.
+`set_task` returns once the policy has taken the task, and raises if the run stops first. The policy starts a chunk for the new task at once.
 
-A model that encodes the task with its own text encoder, such as FLUX 3 Action, OpenWAM or Verne V0.5, runs that encoder the first time it sees a task, which delays the first chunk of a new task. Pass the tasks you will switch to as `cached_tasks` to encode them while the policy loads:
-
-```python
-robot.inference("black-forest-labs/flux-3-action-droid", task="pick up the cup", cached_tasks=["pick up the cup", "put it in the sink", "wipe the table"])
-```
-
-The task is the robot's [state](/state/) `task`, on `{robot}/state/task`: `robot.inference(task=...)` sets it when the run starts and `set_task` changes it. A policy you [run on your own GPU](#running-a-policy-on-your-own-gpu) reads its task there:
-
-```python
-session.subscribe(f"{ROBOT}/state/task", callback=lambda sample: latest.update(task=sample.payload.decode()))
-```
-
-This task is the policy's instruction and nothing else. It does not mark a task in the recording or save a task run: that is `robot.tasks()`, with `tasks.start` and `tasks.stop`, which in turn tells the policy nothing. See [Which task API to use](/control/#which-task-api-to-use) for the difference and for using both together.
+FLUX 3 Action, OpenWAM and Verne V0.5 encode each new task once, which delays its first chunk. Pass the tasks you will switch to as `cached_tasks` to encode them while the policy loads.
 
 ## Choosing the region
 
-Every action travels from the GPU to the robot, so a distant GPU adds that distance to every step. By default the run takes a GPU on the robot's continent, and looks further out only when none is free there. To keep it closer, list the regions it may use, nearest first:
+Every action travels from the GPU to the robot, so a distant GPU slows every step. By default the run takes a GPU on the robot's continent. To keep it closer, list regions, nearest first:
 
 ```python
 robot.inference("my-fine-tuned-policy/final", task="stack four cubes", regions=["uk", "eu", "global"])
 ```
 
-The run tries London, then Europe, then `global`, which is anywhere. Without `global`, it waits until one of the listed regions has a GPU.
-
-The regions are `us`, `us-east`, `us-central`, `us-south`, `us-west`, `eu`, `eu-west`, `eu-north`, `eu-south`, `ap`, `ap-northeast`, `ap-southeast`, `ap-south`, `ap-melbourne`, `jp`, `au`, `uk`, `ca`, `me`, `sa`, `af`, `mx` and `global`.
-
-## Stale observations
-
-A policy acting on an old image acts on a world that has moved on. While any camera frame or state topic the policy reads is older than `stale_observation_seconds`, the policy skips inference. A frame or state message that arrives after a newer one is ignored.
-
-```python
-robot.inference("my-fine-tuned-policy/final", task="stack four cubes", stale_observation_seconds=0.5)
-```
+Supported regions are `us`, `us-east`, `us-central`, `us-south`, `us-west`, `eu`, `eu-west`, `eu-north`, `eu-south`, `ap`, `ap-northeast`, `ap-southeast`, `ap-south`, `ap-melbourne`, `jp`, `au`, `uk`, `ca`, `me`, `sa`, `af`, `mx` and `global`.
 
 ## Actions
 
-The policy publishes one action per frame at `frame_rate`:
+A policy skips inference if an input is older than `stale_observation_seconds`.
 
-- An action key that names a topic, such as `left/joint_cmd`, is published under `control/`: `control/left/joint_cmd`, in the field `action`.
-- An action key that names a field of a control channel, such as `control/joint_cmd.positions`, is published in that field.
-- Every message also carries `capture_time_us`: the policy sees each camera's latest frame, and this is the capture time of the oldest of those frames.
+The policy publishes one action per frame at `frame_rate`. An action key that names a topic, such as `left/joint_cmd`, is published on `control/left/joint_cmd` in the field `action`; a key such as `control/joint_cmd.positions` names the field itself. `capture_time_us`, is the capture time of the oldest frame the policy saw:
 
 ```json
 {"capture_time_us": 1791899263877871, "action": [0.12, 0.58, 0.57, -0.11, 0.07, 0.0, 0.95]}
 ```
 
-When a chunk runs out before the next one arrives, because inference is slow or observations are stale, the policy sends nothing until the next chunk. What the robot does meanwhile is up to its own control code, for example holding its last target or stopping when no command has arrived for a while.
-
-The policy holds the robot like a teleoperator in the web app. When a teleoperator takes control there, the policy sends nothing until control is handed back to it.
-
-### Whole chunks
-
-Each chunk is also published whole on `control/json/action_chunk` as soon as it is inferred, and recorded with the other control topics. A robot that would rather run chunks on its own clock can follow this channel instead of the per-step actions. Follow one or the other, not both, or the robot receives every action twice.
+A robot that runs chunks on its own clock can follow `control/json/action_chunk` instead, which carries each whole chunk.
 
 ```json
 {"keys": ["left/joint_cmd", "right/joint_cmd"], "sizes": [7, 7], "frame_rate": 30, "start_time_us": 1791899263844538, "capture_time_us": 1791899263811205, "actions": [[0.12, 0.58, ...], ...]}
 ```
 
-- `actions[i]` is due at `start_time_us + i / frame_rate` seconds on the fabric clock, and `sizes` splits each row between `keys`.
-- Rows already due when the chunk arrives were sent per step while it was inferred; start from the row due now.
-- A new chunk replaces the rest of the current one.
-- An empty `actions` means stop: the policy sends one when a teleoperator takes control and when the run ends.
+`actions[i]` is due at `start_time_us + i / frame_rate` on the fabric clock, a new chunk replaces the rest of the current one.
 
-```python
-latest = {}
-
-@robot.on("json/action_chunk")
-def on_chunk(sample):
-    latest["chunk"] = sample.message
-```
-
-- `real_time_chunking=True` guides a chunk to agree with the actions still queued, so the robot moves on without a jump (real-time chunking, Black et al. 2025). OpenWAM policies don't take it.
-
-
+`real_time_chunking=True` guides each chunk to agree with the actions still queued, so the robot moves on without a jump.
 
 ## Monitoring a run
 
 | `Inference` member | Description |
 |--------|-------------|
-| `status()` | A dict: `policy` (`"waiting"`, `"loading"`, `"ready"`, then `"stopped"`), `run`, `last_stop`, `policy_error`, `start_pending`, `waiting_for`. |
-| `wait()` | Blocks until the run stops. Raises `RuntimeError` if the policy failed. Until the robot has published every key the policy reads, the run waits, and `status()["waiting_for"]` names the keys still missing. |
-| `set_task(task)` | Gives the policy a new task and returns once the policy has taken it. See [Changing the task](#changing-the-task). Not the same as [`tasks.start`](/control/#which-task-api-to-use), which labels the recording. |
-| `stop()` | Stops the run. Leaving the `with` block or `robot.close()` also stops it. |
+| `status()` | `policy` (`"waiting"`, `"loading"`, `"ready"`, `"stopped"`), `run`, `last_stop`, `policy_error`, `start_pending`, and `waiting_for`, the keys the robot has not published yet. |
+| `wait()` | Blocks until the run stops. Raises `RuntimeError` if the policy failed. |
+| `set_task(task)` | See [Changing the task](#changing-the-task). |
+| `stop()` | Stops the run, as does leaving the `with` block. |
 | `id` | The run's id. |
 
-`status()["run"]` reports progress while the policy drives the robot. It is `None` for the run's first second, then holds the metrics the run publishes each second on `{robot}/stats/inference`, with the fields listed in [Show metrics in the web app](#5-show-metrics-in-the-web-app): for example `publish_rate_hz`, the actions sent in the last second, and `inference_ms`, the last inference.
-
-The web app shows the same numbers live. Open the latency breakdown on the robot's page while the policy drives it: the Policy section shows where the model runs, how old its observations are, how long each inference takes, and how old the frames behind the robot's current actions are.
-
-## HTTP
+`status()["run"]` holds the metrics the run publishes each second on `{robot}/stats/inference`, such as `inference_ms` and `publish_rate_hz`. The robot's latency breakdown in the web app shows them live.
 
 The same calls are available over HTTP with your organization API key:
 
 ```bash
 API=https://api.adamohq.com/api/inference
 INFERENCE_ID=$(curl -X POST $API/start -H "X-API-Key: $ADAMO_API_KEY" -H 'content-type: application/json' \
-  -d '{"robot_name": "yam-london", "policy": "my-fine-tuned-policy/final", "arguments": {"task": "stack four cubes"}, "regions": ["uk", "eu", "global"]}' | jq -r .inference_id)
+  -d '{"robot_name": "yam-london", "policy": "my-fine-tuned-policy/final", "arguments": {"task": "stack four cubes"}}' | jq -r .inference_id)
 curl "$API/status?inference_id=$INFERENCE_ID" -H "X-API-Key: $ADAMO_API_KEY"
-curl -X POST $API/stop -H "X-API-Key: $ADAMO_API_KEY" -H 'content-type: application/json' \
-  -d "{\"inference_id\": \"$INFERENCE_ID\"}"
+curl -X POST $API/stop -H "X-API-Key: $ADAMO_API_KEY" -H 'content-type: application/json' -d "{\"inference_id\": \"$INFERENCE_ID\"}"
 ```
 
 ## Running a policy on your own GPU
 
-To run a policy on your own machine instead, connect with the Python SDK, read the robot's cameras and state, and publish actions on its control channel yourself. A complete server that does this for the [ABC](https://abc.bot) DiT policy, with real-time chunking and a FastAPI front end, is [`deploy/adamo_server.py` in Shade5/abc](https://github.com/Shade5/abc/blob/main/deploy/adamo_server.py). The steps below are a minimal version of it.
+To run a model on your own GPUs, connect with the Python SDK (`pip install 'adamo[video]'`), read the robot's cameras and state, and publish actions.
 
-Install the SDK with NumPy support (`pip install 'adamo[video]'`, 1.0.18 or later) and set `ADAMO_API_KEY`. Video decoding links against GStreamer's core libraries; on Debian or Ubuntu, `sudo apt-get install gstreamer1.0-plugins-base`.
+### 1. Read cameras and state
 
-### 1. Subscribe to video
-
-Open one [`video_receiver`](/python-sdk/#receiving-video) per camera track and keep the newest frame of each. `max_queued_frames=1` drops stale frames when the policy is slower than the camera, so the policy always sees the latest image:
+Frames are decoded on the GPU and stay there. Keep the latest frame and turn it into a tensor only when you infer: `copy=False` reads the decoded image in place, with no copy. `max_queued_frames=1` drops old frames, so the policy always sees the latest image:
 
 ```python
 import threading
-
 import adamo
 import numpy as np
+import torch
 
 ROBOT = "abc-sim"
-CAMERAS = {"top": "head", "left": "wrist_left", "right": "wrist_right"}  # policy camera -> track
-
-session = adamo.connect()  # reads ADAMO_API_KEY
+CAMERAS = {"top": "head", "left": "wrist_left", "right": "wrist_right"}
+session = adamo.connect()
 latest = {}
 
-def read_camera(cam: str, track: str) -> None:
-    with session.video_receiver(ROBOT, track, max_queued_frames=1) as receiver:
+def read_camera(cam, track):
+    with session.video_receiver(ROBOT, track, max_queued_frames=1, output=adamo.VideoOutput(format="rgb", memory="cuda")) as receiver:
         while True:
             try:
-                frame = receiver.recv(timeout=1.0)
+                latest[cam] = receiver.recv(timeout=1.0)
             except TimeoutError:
-                continue
-            latest[cam] = frame.rgba[..., :3].copy()  # uint8 (H, W, 3)
+                pass
 
 for cam, track in CAMERAS.items():
     threading.Thread(target=read_camera, args=(cam, track), daemon=True).start()
-```
 
-For a GPU policy, pass `output=adamo.VideoOutput(format="rgba", memory="cuda")` and read `frame.image` through DLPack to keep frames on the GPU. See [Receive RGBA in CUDA memory](/python-sdk/#receive-rgba-in-cuda-memory).
-
-### 2. Subscribe to state
-
-Subscribe to the robot's state key. A robot that publishes joints as in [Publishing](/python-sdk/#publishing) sends a big-endian `u64` timestamp in microseconds, then one `float32` per joint:
-
-```python
-def on_joints(sample: adamo.Sample) -> None:
-    count = (len(sample.payload) - 8) // 4
-    latest["state"] = np.frombuffer(sample.payload, ">f4", count=count, offset=8).astype(np.float32)
+def on_joints(sample):
+    latest["state"] = np.frombuffer(sample.payload, ">f4", offset=8).astype(np.float32)
 
 state_sub = session.subscribe(f"{ROBOT}/proprioception/joints", callback=on_joints)
 ```
 
-Callbacks run on an SDK thread, so keep them short. To find the keys a robot publishes, subscribe to `f"{ROBOT}/**"` for a few seconds and print each `sample.key`.
+For a CPU policy, leave out `output` and read `frame.rgba[..., :3]` as a NumPy array. GPU decoding is described in [Receive RGBA in CUDA memory](/python-sdk/#receive-rgba-in-cuda-memory).
 
-### 3. Take control
+### 2. Take control
 
-Claim the robot as an operator, the way the web app does: publish `acquired` on `{robot}/control/json/operator_control`, then a `heartbeat` every second while the policy drives it, and `released` when it stops. The web app then shows the policy as the robot's operator, and a robot that [enforces the ownership lease](/control/#robot-facing-ownership-lease) accepts its actions. Watch the same key, and stop sending actions when another operator acquires the robot:
+Publish `acquired` on `{robot}/control/json/operator_control`, a `heartbeat` every second, and `released` at the end, and hold `session.announce_control` so a robot recorded with the default [`HUMAN | POLICY` mask](/recording/#when-it-records) keeps recording:
 
 ```python
-import json
-import uuid
-
+import json, uuid
 from adamo import Priority
 
-OWNERSHIP = f"{ROBOT}/control/json/operator_control"
 operator = {"userId": "my-policy", "sessionId": uuid.uuid4().hex, "displayName": "My policy"}
-ownership = session.publisher(OWNERSHIP, priority=Priority.DATA_HIGH, reliable=True)
-in_control = threading.Event()
+ownership = session.publisher(f"{ROBOT}/control/json/operator_control", priority=Priority.DATA_HIGH, reliable=True)
 
-def announce(event: str) -> None:
-    ownership.put(json.dumps({
-        "version": 1,
-        "active": event != "released",
-        "event": event,
-        "operator": operator,
-        "timestampMs": session.fabric_now_us() / 1000,
-    }).encode())
-
-def on_ownership(sample: adamo.Sample) -> None:
-    msg = json.loads(sample.payload)
-    other = msg.get("operator", {}).get("sessionId") != operator["sessionId"]
-    if other and msg.get("event") == "acquired":
-        in_control.clear()  # someone took over; stop sending actions
-
-def heartbeat() -> None:
-    for _ in adamo.Rate(1):
-        if in_control.is_set():
-            announce("heartbeat")
-
-ownership_sub = session.subscribe(OWNERSHIP, callback=on_ownership)
-threading.Thread(target=heartbeat, daemon=True).start()
+def announce(event):
+    ownership.put(json.dumps({"version": 1, "active": event != "released", "event": event, "operator": operator, "timestampMs": session.fabric_now_us() / 1000}).encode())
 ```
 
-Also hold `session.announce_control(robot, controller, session_id)` for as long as the policy drives the robot. It declares the token an operate tab holds while in control, so the operate page shows who is driving, and the data service files the time under that controller: with `"policy"`, a robot recorded with the default [`HUMAN | POLICY` mask](/recording/#when-it-records) keeps recording while the policy drives it, rather than treating the time as unattended. Pass the `sessionId` of your `operator_control` claim. The returned `ControlAnnouncement` holds the token until you call `close()` or leave its `with` block, and closes with the session. Step 4 declares it right after `acquired` and closes it when the policy stops or loses control.
+### 3. Send actions
 
-### 4. Run inference and send actions
-
-Publish actions on the robot's control channel with a [`publisher`](/python-sdk/#publishing). `express=True` and `Priority.REAL_TIME` send each action without batching and ahead of bulk traffic. The ABC sim takes `adamo.JointState` JSON on `control/joint_state`; send whatever message your robot's control handler reads.
+A control thread plays the current chunk at the robot's rate while the next one is inferred, so the robot never waits on the model. The new chunk drops the steps that passed since its frames were captured. `express=True` and `Priority.REAL_TIME` send each action without batching and ahead of bulk traffic:
 
 ```python
+import collections
 from adamo import JointState
 
-JOINT_NAMES = [*(f"left_joint_{i}" for i in range(6)), "left_gripper",
-               *(f"right_joint_{i}" for i in range(6)), "right_gripper"]
-EXECUTE_STEPS = 16  # actions run from each chunk before the next inference
-
+JOINT_NAMES = [*(f"left_joint_{i}" for i in range(6)), "left_gripper", *(f"right_joint_{i}" for i in range(6)), "right_gripper"]
+policy = load_my_policy()
 actions_pub = session.publisher(f"{ROBOT}/control/joint_state", priority=Priority.REAL_TIME, express=True)
-policy = load_my_policy()  # your model: observation dict -> (horizon, 14) action chunk
+queued = collections.deque()
+lock = threading.Lock()
+
+def play():
+    for _ in adamo.Rate(30):
+        with lock:
+            step = queued.popleft() if queued else None
+        if step is not None:
+            actions_pub.put(JointState(names=JOINT_NAMES, positions=step.tolist()).to_json())
 
 announce("acquired")
-in_control.set()
 control = session.announce_control(ROBOT, "policy", operator["sessionId"])
+threading.Thread(target=play, daemon=True).start()
 rate = adamo.Rate(30)
 try:
-    while in_control.is_set():
-        if not {"state", *CAMERAS} <= latest.keys():
-            rate.sleep()  # wait for the first frame of every camera and the first state
-            continue
-        obs = {"state": latest["state"], "images": {cam: latest[cam] for cam in CAMERAS}}
-        chunk = policy.infer(obs)
-        for action in chunk[:EXECUTE_STEPS]:
-            if not in_control.is_set():
-                break
-            actions_pub.put(JointState(names=JOINT_NAMES, positions=action.tolist()).to_json())
+    while True:
+        with lock:
+            queued_step_count = len(queued)
+        if queued_step_count > 8 or not {"state", *CAMERAS} <= latest.keys():
             rate.sleep()
+            continue
+        frames = {cam: latest[cam] for cam in CAMERAS}
+        capture_time_us = min(frame.capture_time_us for frame in frames.values())
+        images = {cam: torch.from_dlpack(frame.image, copy=False) for cam, frame in frames.items()}
+        chunk = policy.infer({"state": latest["state"], "images": images})[:16]
+        elapsed_step_count = int((session.fabric_now_us() - capture_time_us) * 30 / 1e6)
+        with lock:
+            queued.clear()
+            queued.extend(chunk[elapsed_step_count:])
 finally:
     control.close()
-    if in_control.is_set():
-        announce("released")
-    session.close()
+    announce("released")
 ```
 
-This loop pauses the robot while each chunk is computed. To keep it moving, run inference on its own thread and start the next chunk a few steps before the current one runs out, conditioning it on the actions still queued (real-time chunking), as `adamo_server.py` does. That server also reopens a camera receiver after a connection error, stops the run when a camera sends no frames, and reports camera ages, inference latency and who holds control at `GET /status`.
-
-### 5. Show metrics in the web app
-
-A policy that drives a robot well in one place can stall in another: a farther GPU adds network time, a slower one adds inference time, and a camera that drops frames feeds the policy old images. To see this while you watch the robot, publish your loop's timings on `{robot}/stats/inference`, as plain JSON, about once a second. The web app adds a Policy section to the robot's latency breakdown while the topic is live, and hides it 3 s after the last message.
-
-Every field is optional; the web app shows the ones you send:
-
-| Field | Description |
-|-------|-------------|
-| `policy`, `task` | The policy's name and the task it runs. |
-| `driver` | `"model"` while the policy drives, `"human"` while an operator has taken over. |
-| `region` | Where the policy runs, for example `"London"`. |
-| `is_paused` | `true` while the policy skips inference because an observation is stale. |
-| `relay_rtt_ms` | Round trip from your machine to its relay, from `session.relay_rtt()`. With the robot's own relay round trip, it gives the model-to-robot leg. |
-| `frame_rate` | The rate actions should reach the robot, in Hz. |
-| `observation_age_ms` | How old the oldest frame in the last observation was when inference started. |
-| `observation_ms` | Time to gather that observation. |
-| `inference_ms`, `max_inference_ms` | The last inference, and the longest recent one. |
-| `inference_rate_hz` | Inferences in the last second. |
-| `action_age_ms` | Mean age of the frames behind the actions sent in the last second, at the moment each was sent. The web app adds the model-to-robot leg and shows it as glass-to-action. |
-| `publish_rate_hz` | Actions sent in the last second. |
-| `remaining_ms_at_arrival` | How much of the previous chunk was left when the last one arrived. |
-| `inference_delay_steps`, `chunk_length` | The real-time chunking delay the last inference was given, and the length of the current chunk. The delay is the largest number of steps that ran between a recent refill's trigger and its chunk's adoption, frame wait included. |
-| `trimmed_step_count`, `idle_step_count` | Actions skipped because their time had passed, and steps with no action to send because the chunk ran out, in the last second. |
-| `cameras` | Per track: `age_ms`, the age of its newest frame, and `fps`, frames received in the last second. |
-| `state` | Per state topic: `age_ms`, the age of its newest message since it was published. |
-
-Glass-to-action is to a policy what glass-to-glass is to a teleoperator: how old the world was when the robot acted on it. Times are on the fabric clock, so they compare across machines. Keep each frame's capture time in step 1:
-
-```python
-captured = {}
-
-def read_camera(cam: str, track: str) -> None:
-    ...
-            latest[cam] = frame.rgba[..., :3].copy()
-            captured[cam] = frame.capture_time_us
-```
-
-Then time each inference in step 4 and publish once a second from a thread:
-
-```python
-import time
-
-metrics = {"policy": "my-policy", "region": "London", "frame_rate": 30}
-
-def publish_metrics() -> None:
-    for _ in adamo.Rate(1):
-        rtt = session.relay_rtt()
-        metrics["relay_rtt_ms"] = None if rtt is None else rtt * 1000
-        session.put(f"{ROBOT}/stats/inference", json.dumps(metrics).encode())
-
-threading.Thread(target=publish_metrics, daemon=True).start()
-
-# in the loop of step 4
-        capture_time_us = min(captured[cam] for cam in CAMERAS)
-        metrics["observation_age_ms"] = (session.fabric_now_us() - capture_time_us) / 1000
-        started = time.monotonic()
-        chunk = policy.infer(obs)
-        metrics["inference_ms"] = (time.monotonic() - started) * 1000
-```
-
-Policies Adamo hosts publish every field above.
+To see your policy's latency in the web app, publish JSON with fields such as `inference_ms`, `observation_age_ms` and `publish_rate_hz` on `{robot}/stats/inference` about once a second, as hosted policies do.

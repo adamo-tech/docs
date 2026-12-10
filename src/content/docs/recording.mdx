@@ -5,7 +5,7 @@ description: "Record a robot's cameras and topics, then export the recordings as
 
 import { Tabs, TabItem } from "@astrojs/starlight/components";
 
-The Adamo data service records your robot's cameras and topics. Find your recordings on the [Recordings page](https://operate.adamohq.com/#/recordings) in our web app, and use the Python SDK to list, download and export them as [LeRobot](https://github.com/huggingface/lerobot) datasets.
+The Adamo data service records your robot's cameras and topics while it is driven, so every teleoperation session becomes training data. Browse recordings on the [Recordings page](https://operate.adamohq.com/#/recordings), and list, export and download them with the Python SDK.
 
 ## Recording a robot
 
@@ -25,7 +25,7 @@ recording = adamo.Recording(
     topics=["left/joint_pos", "left/joint_cmd"],
 )
 robot = adamo.Robot(name="my-arm", record=recording)
-joint_pos = robot.session.publisher("my-arm/left/joint_pos", reliable=True)
+joint_pos = robot.session.publisher("my-arm/left/joint_pos", express=True, reliable=True)
 joint_cmd = robot.session.publisher("my-arm/left/joint_cmd", reliable=True)
 
 arm = get_yam_robot(channel="can0")
@@ -49,7 +49,7 @@ let robot = Robot::new_default("ak_...", Some("my-arm"))?.with_recording(Recordi
     topics: vec!["left/joint_pos".to_owned(), "left/joint_cmd".to_owned()],
     ..Recording::default()
 });
-let joint_pos = robot.publisher("my-arm/left/joint_pos", PublisherOptions { reliable: true, ..PublisherOptions::default() })?;
+let joint_pos = robot.publisher("my-arm/left/joint_pos", PublisherOptions { express: true, reliable: true, ..PublisherOptions::default() })?;
 let joint_cmd = robot.publisher("my-arm/left/joint_cmd", PublisherOptions { reliable: true, ..PublisherOptions::default() })?;
 
 let mut rate = Rate::new(30.0);
@@ -64,11 +64,11 @@ loop {
 </TabItem>
 </Tabs>
 
-This records one episode per task, at 30 frames a second, ready for training. In Rust, `arm` and `command` stand for your arm's driver and the command you send it. `adamo.Recording()` on its own records continuously, with each camera's video as the robot sent it.
+This records one episode per task at 30 frames a second, ready for training. `adamo.Recording()` alone records continuously, with each camera as the robot sent it.
 
 ### When it records
 
-Record only the time you need. `controller_mask` picks it:
+Record only the time you need. `controller_mask` picks it, `HUMAN | POLICY` by default:
 
 | Flag | Records while |
 |------|---------------|
@@ -76,241 +76,114 @@ Record only the time you need. `controller_mask` picks it:
 | `POLICY` | A policy controls the robot. |
 | `UNATTENDED` | Nobody controls the robot. |
 
-The default is `HUMAN | POLICY`. To record regardless of who is in control, call `robot.start_recording()`, then `robot.stop_recording()`.
-
-The data service tells who is in control from the robot's control token, not from the commands the robot receives. The operate page holds the token while an operator drives. An operator station or policy of your own holds it with `announce_control` in Python and Rust ([Take control](/inference/#3-take-control)), `announceControl` in TypeScript ([Announcing control](/typescript-sdk/#announcing-control)) or `adamo_announce_control` in C ([Announcing control](/c-sdk/#announcing-control)). Without it, the time counts as `UNATTENDED` even while commands drive the robot.
+Who is in control comes from the robot's control token, not from the commands it receives. The operate page holds it while an operator drives; your own station or policy holds it with `announce_control` ([Take control](/inference/#2-take-control)). Without it, the time counts as `UNATTENDED`. `robot.start_recording()` and `robot.stop_recording()` record regardless of control.
 
 ### Modes
 
-Adamo supports three recording modes, set with `mode`:
-
-| Mode | Description |
+| `mode` | One file per |
 |---|---|
-| `RecordingMode.Episodes(frame_rate)` | Creates one recording file per episode, from the start of a task to its end. |
-| `RecordingMode.Continuous(frame_rate, post_roll=0.0, idle_timeout=120.0)` (default) | Creates one recording file per stretch of recorded time, with `post_roll` seconds after it. |
-| `RecordingMode.Interventions(pre_roll=5.0, post_roll=0.0, frame_rate)` | Creates one recording file whenever the controller changes, with `pre_roll` seconds before it and `post_roll` seconds after. |
+| `RecordingMode.Continuous(frame_rate, post_roll=0.0, idle_timeout=120.0)` (default) | Stretch of recorded time. A teleoperator idle for `idle_timeout` seconds stops it. |
+| `RecordingMode.Episodes(frame_rate)` | Task, from its start to its end. |
+| `RecordingMode.Interventions(pre_roll=5.0, post_roll=0.0, frame_rate)` | Change of controller, with `pre_roll` seconds before it. |
 
-- In Continuous mode, a teleoperator's time in control after their last input is left out once `idle_timeout` seconds pass without another. `idle_timeout=None` keeps it.
-- Files shorter than `min_duration` seconds (default 5), not counting their pre and post roll, are left out.
-- Files are cut into parts after `max_duration` seconds (default 1800) or `max_size` bytes (default 1.5 GB).
+Files under `min_duration` (5 s) are dropped, and files are cut into parts after `max_duration` (30 min) or `max_size` (1.5 GB).
 
 ### Frame rate
 
-A training example pairs a picture from every camera with the state and action of the same moment, so training needs every camera on one clock. `frame_rate` sets that clock:
+Training pairs a picture from every camera with the state and action of the same moment, so it needs every camera on one clock:
 
-| Frame rate | Video in the file |
+| `frame_rate` | Video in the file |
 |---|---|
-| `FrameRate.Raw()` (default) | Each camera as the robot sent it, at its own rate. |
+| `FrameRate.Raw()` (default) | Each camera as sent, at its own rate. The most compact. |
 | `FrameRate.Fixed(rate, gop=2)` | Every camera on one clock of `rate` frames a second. |
-| `FrameRate.Max(gop=2)` | Every camera on one clock at the rate of the fastest camera. |
+| `FrameRate.Max(gop=2)` | Every camera on the clock of the fastest one. |
 
-To record for training, give a clock:
-
-```python
-adamo.RecordingMode.Episodes(frame_rate=adamo.FrameRate.Fixed(30))
-```
-
-Encoding video is heavy, so the data service saves each camera as the robot sent it and leaves the clock to Adamo compute. Once the recording is stored, it is [exported](#exporting-recordings) onto that clock, so frame *k* of each camera is at *k* / `rate` seconds, and the export replaces the raw file. Until it finishes, the recording shows as processing on the [Recordings page](https://operate.adamohq.com/#/recordings). The export is billed like one you start. `gop` is the number of frames between keyframes (see [Reducing recording size](#reducing-recording-size)).
-
-`FrameRate.Raw()` is usually the most compact way to store video. `Recordings.export` puts it on one clock when you need it.
-
-In Rust, the choices are `FrameRate::Raw`, `FrameRate::Fixed { rate, gop }` and `FrameRate::Max { gop }`.
+The data service stores each camera as sent, then Adamo compute [exports](#exporting-recordings) it onto the clock, billed like any export. The recording shows as processing until then. `gop` is the most frames between keyframes: a larger one makes much smaller files, a smaller one lets a training loader seek faster.
 
 ### Topics
 
-`topics` adds the data you want to record alongside the cameras and controls, such as joint states and actions. Name each topic relative to the robot: `"left/joint_pos"` records `my-arm/left/joint_pos`.
-
-- Each value is stamped with the time it was sent, on the same clock as the video.
-- Each file starts with the latest value of every topic, so a topic sent once is in every file.
-- Payloads are recorded as they are. JSON numbers and arrays of numbers export directly. Anything else needs a [decoder](#decoders).
-- Cameras and the `control/`, `tasks/` and `recording/` keys are always recorded. Naming one of them in `topics` warns and is ignored.
+`topics` records data alongside the cameras, such as joint states and actions, named relative to the robot: `"left/joint_pos"` records `my-arm/left/joint_pos`. Values are stamped on the video's clock, and each file starts with the latest value of every topic. JSON numbers and arrays export directly; anything else needs a [decoder](#decoders). Cameras and the `control/`, `tasks/` and `recording/` keys are always recorded.
 
 ### ROS topics
 
-If your robot already runs [ROS](/ros/), record its topics directly instead of publishing them again. `record_ros` records native ROS topics as JSON:
+A [ROS](/ros/) robot can record its topics directly, as JSON:
 
 ```python
 robot.record_ros(["/joint_states", "/gripper/state"], max_age=1.0)
 ```
 
-- `/joint_states` is recorded as `joint_states`, and its fields export as `joint_states.position`.
-- Every message is recorded, in order, by default. `reliable=False` records only the newest message of each topic. See [Choosing reliable or best effort](/ros/#choosing-reliable-or-best-effort).
-- Messages that waited longer than `max_age` seconds to leave the robot are skipped and counted. The default is 1.0 s, or 0.1 s with `reliable=False`.
-- Custom message types need their `.msg` definitions: `definitions={"package/msg/Type": msg_text}`.
-- Call it once, with every ROS topic to record.
+`/joint_states` is recorded as `joint_states`, and exports as fields such as `joint_states.position`. Messages that waited longer than `max_age` to leave the robot are skipped. Custom types need their definitions: `definitions={"package/msg/Type": msg_text}`. Call it once, with every topic.
 
 ### Audio
 
-Record audio to train models on sound, such as voice models. `record_audio=True` records every [audio track](/audio/) on the robot: its own tracks, and each operator's microphone as `operator-{session id}`. It is off by default.
-
-Audio keeps its own timing. Each track is stored as the Opus packets it sent, at their capture times on the video's clock, under `audio/{track}`. A recording lists its tracks in `audio_tracks`. See [Exporting audio](#exporting-audio) to decode them.
+`record_audio=True` records every [audio track](/audio/), including each operator's microphone as `operator-{session id}`, as Opus packets on the video's clock. See [Exporting audio](#exporting-audio).
 
 ### File format
 
-Recordings are Rerun `.rrd` files by default. `format="mcap"` records the robot as [MCAP](https://mcap.dev) files instead:
-
-<Tabs syncKey="lang">
-<TabItem label="Python" icon="seti:python">
-
-```python
-recording = adamo.Recording(format="mcap", topics=["left/joint_pos", "left/joint_cmd"])
-```
-
-</TabItem>
-<TabItem label="Rust" icon="seti:rust">
-
-```rust
-use adamo::{Recording, RecordingFormat};
-
-let recording = Recording { format: RecordingFormat::Mcap, ..Recording::default() };
-```
-
-</TabItem>
-</Tabs>
-
-- Both formats play on the [Recordings page](https://operate.adamohq.com/#/recordings) and open in [Rerun](https://rerun.io). [Foxglove](https://foxglove.dev) also opens MCAP.
-- An `.rrd` logs each numeric field of a JSON topic as its own series, ready to plot.
-- An MCAP file keeps each camera as a `foxglove.CompressedVideo` channel and each other topic as the payload the robot sent, so any MCAP reader can open it.
-- A recording's `format` says which kind of file it is.
-- [Exporting audio](#exporting-audio), `adamo replay` and [exporting recordings](#exporting-recordings) read both formats.
+Recordings are Rerun `.rrd` files by default; `format="mcap"` (`RecordingFormat::Mcap` in Rust) records [MCAP](https://mcap.dev). Both play on the Recordings page and in [Rerun](https://rerun.io), and every export reads both. An `.rrd` plots each numeric JSON field as a series; an MCAP file opens in any MCAP reader such as [Foxglove](https://foxglove.dev).
 
 ### Tags
 
-Tag a robot's recordings as they are made, to find them later. `tags` puts the same tags on every recording of the robot:
-
-<Tabs syncKey="lang">
-<TabItem label="Python" icon="seti:python">
-
-```python
-recording = adamo.Recording(tags=["pick-place", "lab-2"])
-```
-
-</TabItem>
-<TabItem label="Rust" icon="seti:rust">
-
-```rust
-use adamo::Recording;
-
-let recording = Recording { tags: vec!["pick-place".to_owned(), "lab-2".to_owned()], ..Recording::default() };
-```
-
-</TabItem>
-</Tabs>
-
-- The tags show on the [Recordings page](https://operate.adamohq.com/#/recordings), where you can filter by them, add more or remove them.
-- A tag your organization does not have yet is added to its tags.
-- `Recordings.list(tags=[...])` selects the recordings with all of the given tags. See [Finding recordings](#finding-recordings).
+`Recording(tags=["pick-place", "lab-2"])` tags every recording of the robot, so you can [find them](#finding-recordings) later. New tags are added to your organization.
 
 ### Tasks
 
-Tasks turn teleoperation into labelled episodes, each with a prompt and an outcome. In Episodes mode, files follow the tasks the operator runs from the web app's task list (Settings, Tasks, "Show task list"). Starting a task opens a file. Stopping it with Success or Failure, or aborting it, closes the file with that outcome. See [Task Signals](/control/#task-signals). Your own code can start and stop tasks as well, with [`robot.tasks()`](/control/#starting-and-stopping-tasks-from-the-sdk).
-
-### Reducing recording size
-
-To store more hours of data:
-
-- **Raise the GOP.** Keyframes are the largest frames, so `FrameRate.Fixed(30, gop=30)` makes much smaller files. A small `gop` lets a training loader jump to any frame quickly, since a frame far from its keyframe takes longer to decode on its own.
-- **Leave out unattended time.** Keep `UNATTENDED` out of `controller_mask`, and call `robot.stop_recording()` once you no longer need a recording you started.
+Tasks turn teleoperation into labelled episodes, each with a prompt and an outcome. In Episodes mode, starting a task from the web app's task list opens a file, and stopping it with Success, Failure or abort closes it. Your code can do the same with [`robot.tasks()`](/control/#starting-and-stopping-tasks-from-the-sdk). See [Task Signals](/control/#task-signals).
 
 ## Labelling tasks
 
-The Task Editor lets you label recordings, add or edit tasks. Open a `.rrd` recording on the [Recordings page](https://operate.adamohq.com/#/recordings) and click **Task Editor**.
-
-Label recordings from your own code or an AI agent, and review the result in the Task Editor. The labels API takes your `ADAMO_API_KEY`, and a recording's path is its `id`, `{device}/{name}`:
+Label recordings after the fact in the **Task Editor**: open a `.rrd` on the Recordings page. To label from code or an AI agent, use the labels API with your `ADAMO_API_KEY`. A recording's path is its `id`, `{device}/{name}`:
 
 ```bash
 API=https://api.adamohq.com/api/recordings/my-arm/my-recording
 curl "$API/labels" -H "X-API-Key: $ADAMO_API_KEY"
-```
-
-It returns the saved tasks, the `labels_revision` they belong to, `is_written` once the `.rrd` holds them, any `draft`, and the recording's `started_at_us` and `ended_at_us`. Times are capture times in microseconds since the Unix epoch.
-
-To propose tasks for someone to review, save them as a draft. The Task Editor opens the recording on it:
-
-```bash
 curl -X PUT "$API/labels/draft" -H "X-API-Key: $ADAMO_API_KEY" -H 'content-type: application/json' \
   -d '{"intervals": [{"task_name": "PickUpCube", "start_us": 1794237073306835, "end_us": 1794237081349093, "outcome": "success"}]}'
 ```
 
-To save tasks into the `.rrd` directly, `PUT $API/labels` with the same `intervals` and the `labels_revision` you read. If the labels changed since, it fails with 409 Conflict instead of overwriting someone else's edit, so read them again and redo your change. `DELETE $API/labels/draft` discards a draft.
-
 | Route | Description |
 |-------|-------------|
-| `GET /labels` | Saved tasks, revision and draft |
-| `PUT /labels` | Save tasks into the `.rrd`: `{"intervals", "labels_revision"}` |
-| `PUT /labels/draft` | Save a draft: `{"intervals"}` |
-| `DELETE /labels/draft` | Discard the draft |
-| `POST /split` | Split into separate recordings: `{"times_us", "intervals"}` |
+| `GET /labels` | Saved tasks, their `labels_revision`, and any draft. |
+| `PUT /labels/draft` | Propose tasks for review: `{"intervals"}`. The Task Editor opens on the draft. |
+| `PUT /labels` | Save tasks into the `.rrd`: `{"intervals", "labels_revision"}`. Fails with 409 if someone changed them since you read them. |
+| `DELETE /labels/draft` | Discard the draft. |
+| `POST /split` | Cut one recording into several at `times_us`, saving `intervals` into them. |
 
-Each interval has a `task_name`, `start_us`, `end_us` and an `outcome` of `"success"`, `"failure"` or `"abort"`.
-
-When one long recording holds several takes, split it so each take can be tagged, labelled, kept or deleted on its own. `POST $API/split` cuts the recording at each capture time in `times_us` and returns the new recordings' `ids` in order. The first keeps the recording's id, and each other is named after the time it starts, like any new recording. `intervals` are the tasks to save, each clipped to the recordings it spans.
+An interval has a `task_name`, `start_us`, `end_us` (capture times in microseconds) and an `outcome`: `"success"`, `"failure"` or `"abort"`.
 
 ## Tagging recordings
 
-Tags mark the recordings you want to find again, across robots and folders: the ones for a dataset, the ones to review, the ones to keep. Add them on the [Recordings page](https://operate.adamohq.com/#/recordings), from your own code, or through an AI agent with the [MCP server](/mcp/#recordings).
-
-The tags API takes your `ADAMO_API_KEY`. To tag a recording, send the tags it should have. Its path is its `id`, `{device}/{name}`:
+Tags mark recordings to find again across robots and folders. Set them on the Recordings page, with the [MCP server](/mcp/#recordings), or with the API. `tags` replaces a recording's tags:
 
 ```bash
-API=https://api.adamohq.com/api
-curl -X PATCH "$API/recordings/my-arm/my-recording" -H "X-API-Key: $ADAMO_API_KEY" -H 'content-type: application/json' \
-  -d '{"tags": ["data_collection", "keep"]}'
+curl -X PATCH "https://api.adamohq.com/api/recordings/my-arm/my-recording" -H "X-API-Key: $ADAMO_API_KEY" \
+  -H 'content-type: application/json' -d '{"tags": ["data_collection", "keep"]}'
 ```
 
-`tags` is the full set: it replaces the recording's tags, so read the recording first to add one, and leave a tag out to remove it. A tag your organization does not have yet is added to its tags. The call returns the recording.
-
-| Route | Description |
-|-------|-------------|
-| `GET /tags` | Your organization's tags |
-| `PUT /tags/{tag}` | Add a tag to your organization |
-| `DELETE /tags/{tag}` | Remove a tag from your organization and from every recording |
-| `GET /recordings/{device}/{name}` | A recording, with its `tags` |
-| `PATCH /recordings/{device}/{name}` | Set a recording's tags: `{"tags"}` |
-| `GET /recordings?tags=a,b` | The recordings that have all of these tags |
-
-- The star on the Recordings page is the tag `favourite`.
-- Only an owner or an admin can remove a tag from the organization, signed in on the Recordings page. An API key cannot.
-- `PATCH` also takes `display_name`, `description` and `folder`. Fields left out stay as they are.
-
-To select recordings by tag in Python, pass `tags` to `Recordings.list`, as shown below.
+`PATCH` also takes `display_name`, `description` and `folder`. `GET /tags` lists your organization's tags, and `GET /recordings?tags=a,b` the recordings with all of them. The star on the Recordings page is the tag `favourite`.
 
 ## Finding recordings
 
-Select the recordings to download, export or train on. `adamo.Recordings` reads your organization's recordings, using your `ADAMO_API_KEY`:
+`adamo.Recordings` selects the recordings to download, export or train on:
 
 ```python
 from datetime import datetime, timedelta, timezone
 import adamo
 
 client = adamo.Recordings()
-recordings = client.list(
-    start=datetime.now(timezone.utc) - timedelta(days=7),
-    devices=["my-arm"],
-    tasks=["PickUpCube"],
-    tags=["data_collection"],
-)
+recordings = client.list(start=datetime.now(timezone.utc) - timedelta(days=7), devices=["my-arm"], tasks=["PickUpCube"], tags=["data_collection"])
 client.download(recordings, "recordings")
 ```
 
-`list` also filters by `end`, `controllers`, `sessions`, `folder`, and `search` over names and notes. Each recording's `frame_rate` is the clock it was saved on.
-
-The Copy Query button on the [Recordings page](https://operate.adamohq.com/#/recordings) writes this code for the current filters.
+`list` also filters by `end`, `controllers`, `sessions`, `folder` and `search`. The Copy Query button on the Recordings page writes this call for its current filters.
 
 ## Exporting recordings
 
-Training wants every camera on one clock with frequent keyframes, and without the minutes where nobody touched the controls. Re-encoding video for that needs a GPU, so `Recordings.export` runs on Adamo compute: a GPU when the video is encoded again, a CPU otherwise, billed by the minute. Nothing is downloaded or encoded on your machine, and the result stays in your organization's Adamo storage until you fetch it with `client.download`.
-
-`format` picks what comes out:
-
-| `format` | Result |
-|---|---|
-| `"lerobot"` | One [LeRobot](https://github.com/huggingface/lerobot) dataset, returned as an [`adamo.Dataset`](/training/#datasets). |
-| `"rrd"`, `"mcap"` | One file per recording, at the export's frame rate and keyframe interval, returned as the exported recordings. |
+Training wants every camera on one clock, frequent keyframes, and no idle minutes. `Recordings.export` does this on Adamo compute, a GPU when video is encoded again, billed by the minute, and keeps the result in your organization's storage until you download it.
 
 ### LeRobot datasets
 
-Each labelled task is one episode, from its start to its end, so tasks that overlap, such as a whole sort and each cube it moves, give episodes that share frames. A recording without tasks is one episode. The export cleans the frames on the way, so a model trains only on frames worth learning from.
+Each labelled task becomes one episode, and a recording without tasks is one episode:
 
 ```python
 dataset = client.export(recordings, adamo.Export(
@@ -322,79 +195,51 @@ dataset = client.export(recordings, adamo.Export(
 client.download(dataset, "datasets")
 ```
 
-`client.export` returns at once, and `client.download` waits for the build, then writes the dataset's files to `datasets/{name}`, where the name is derived from the export. To train on Adamo, skip the download and pass the dataset to [training](/training/#datasets): `client.export(recordings, export, "lerobot")` and `adamo.Dataset(...)` are the same dataset.
+To train on Adamo, skip the download: this is the same dataset as [`adamo.Dataset`](/training/#datasets). The Export Dataset button on the Recordings page writes this code.
 
 | `Export` field | Description |
 |-------|-------------|
-| `state`, `action` | Recorded topics, or fields of a JSON topic such as `"arm/state.position"`, or one element of a list by its index, such as `"joint_states.position.4"`, concatenated in order. Each frame holds the latest value sent at or before it. A LeRobot export needs both; an `.rrd` or `.mcap` export needs neither, and reads `action` only to drop idle frames. |
-| `outcomes` | Keeps only episodes that ended this way: `"success"`, `"failure"` or `"abort"`. Every outcome is kept by default. |
-| `tasks` | Maps each task to its prompt, and keeps only those tasks. Without it, every task is kept, and `PickUpCube` becomes the prompt `"Pick up cube."`. Recordings without a task are always kept, with an empty prompt. |
-| `images` | The camera tracks to keep, such as `["front", "zed.left"]`. Every camera is kept by default. See [Choosing cameras](/training/#choosing-cameras). |
-| `frame_rate` | Frames per second. Defaults to the rate the recordings were saved at. Recordings saved at another rate or with `FrameRate.Raw()` are put on this clock. |
-| `gop` | The most frames between two keyframes, 2 by default, so a training loop decodes any frame quickly. A recording with longer gaps between keyframes is encoded again. |
-| `idle_seconds` | Drops frames whose action stays the same for longer than this, such as while the operator lets go of the controls. 10 by default; `None` keeps every frame. |
+| `state`, `action` | Topics, JSON fields such as `"arm/state.position"`, or list elements such as `"joint_states.position.4"`, concatenated in order. Each frame holds the latest value. |
+| `outcomes` | Keep only episodes that ended this way. All by default. |
+| `tasks` | Map each task to its prompt, and keep only those. By default every task is kept and `PickUpCube` becomes `"Pick up cube."`. |
+| `images` | Cameras to keep. See [Choosing cameras](/training/#choosing-cameras). |
+| `frame_rate` | Defaults to the recordings' rate. |
+| `gop` | Most frames between keyframes, 2 by default, so any frame decodes fast. |
+| `idle_seconds` | Drop frames whose action stays the same longer than this. 10 by default; `None` keeps all. |
 
-Frames where a camera has no fresh picture are always dropped from a LeRobot dataset: after a lost video packet, the pictures until the next keyframe decode as smears, and a camera can stall. A frame is dropped when any camera's latest picture that decodes is 300 ms old or more. A value that cannot be read, or whose size differs from the topic's usual size, is dropped too, and the value before it is held. When frames are dropped from the middle of a recording, each run of frames left becomes its own episode, so an action chunk never spans a cut.
-
-The Export Dataset button on the [Recordings page](https://operate.adamohq.com/#/recordings) writes this code for the current filters.
+The export also drops frames where a camera's latest decodable picture is 300 ms old or more, and unreadable values. Each run of frames left becomes its own episode, so an action chunk never spans a cut.
 
 ### Rerun and MCAP files
 
-To change how recordings are stored, such as putting raw recordings on one clock, adding keyframes for fast seeking or switching to MCAP, export them as `.rrd` or `.mcap`. Each recording keeps its name. Without `save_folder`, the export replaces it; with it, the export is a new recording in that folder, and the original stays as it was:
+To change how recordings are stored, export them as `.rrd` or `.mcap`. Without `save_folder` the export replaces each recording; with it, the export is a new recording there:
 
 ```python
 exported = client.export(recordings, adamo.Export(frame_rate=30, gop=2), "mcap", save_folder="yam-london/30fps")
-client.download(exported, "out")
 ```
 
-The call waits for the export and returns the exported recordings. With `action`, frames whose action stays the same for longer than `idle_seconds` are cut out, along with the messages sent during them.
-
-### Exports that are already done
-
-An export never redoes work. An export made before from the same files with the same settings returns its result at once, and a recording the export would not change starts no job: it is already at that frame rate, with a keyframe at least every `gop` frames, in that format, and no idle frames are dropped. With `save_folder`, such a recording is copied there.
-
-An export of a recording that is still being exported, such as one the data service is putting on its clock, fails at once with a `ValueError` that names it. Try again once it finishes.
+An export never redoes work: the same files with the same settings return the earlier result at once, and a recording the export would not change starts no job.
 
 ### Decoders
 
-Binary payloads, such as packed structs or MessagePack, are smaller to send than JSON, but the export cannot read them on its own. Give each such topic a decoder that turns a payload into numbers. For a fixed binary layout, `adamo.Struct` takes a [`struct` format](https://docs.python.org/3/library/struct.html#format-strings):
+Binary payloads are smaller to send than JSON, but the export needs an `adamo.Struct` to read them, in Python's [`struct` format](https://docs.python.org/3/library/struct.html#format-strings). `field=` reads one field of a MessagePack map:
 
 ```python
-dataset = client.export(recordings, export, "lerobot", decoders={
-    "proprioception/joints": adamo.Struct(">8x14f"),  # skip an 8-byte timestamp, then 14 big-endian float32s
-})
+decoders = {
+    "proprioception/joints": adamo.Struct(">8x14f"),  # skip an 8-byte timestamp, then 14 big-endian floats
+    "control/joy": adamo.Struct("<86x3fb3x4f4x4?9x", field="e", timestamp="<70xII"),
+}
+dataset = client.export(recordings, export, "lerobot", decoders=decoders)
 ```
 
-When the bytes are one field of a MessagePack map, `field=` names it, and the field's bytes may be raw or base64 text:
-
-```python
-decoders={"control/joy": adamo.Struct("<86x3fb3x4f4x4?9x", field="e")}  # skip an 86-byte header, then read 3 floats, a signed byte, 4 floats and 4 booleans
-```
-
-Controls sent from the browser carry the time they were made, so they already line up with the frames. A sender that publishes controls its own way may not attach that time, and its controls are then filed when they reached the relay. When such a sender stamps each message itself, `timestamp=` reads that time, so each command lines up with the frame the operator was looking at. It is a layout over the same bytes that reads seconds then nanoseconds since the Unix epoch, like a ROS `header.stamp`:
-
-```python
-decoders={"control/joy": adamo.Struct("<86x3fb3x4f4x4?9x", field="e", timestamp="<70xII")}  # header.stamp sits at byte 70
-```
-
-When several messages carry the same time, the last one received is kept. A message that reached the relay more than 1 s after its time is left out. Without `timestamp`, a message is filed at its capture time when the recording has one, and otherwise when it reached the relay.
-
-An export runs on Adamo, so it cannot call your Python: decoders are `adamo.Struct` layouts only.
-
-A topic without its decoder stops the export before it starts, with a `ValueError` that names the topic.
+`timestamp=` reads the time a sender stamped on each message, seconds then nanoseconds like a ROS `header.stamp`, so the command lines up with the frame the operator saw. Without it, messages are filed at their capture time, or when they reached the relay. A topic without its decoder stops the export with a `ValueError`.
 
 ## Exporting audio
 
-To use the audio you recorded with `record_audio=True`, export it as standard audio files. `Recordings.export_audio` writes one file per track:
+`Recordings.export_audio` writes each recorded audio track as a file:
 
 ```python
 files = client.export_audio(recordings, "audio", tracks=["mic", "operator-*"])
 print(files[0])  # audio/my-arm/{name}/mic.wav
 ```
 
-- Each track goes to `audio/{device}/{name}/{track}.wav`, at 48 kHz. `format=` also takes `"flac"` and `"mp3"`.
-- `tracks` keeps the tracks that match any pattern: `"mic"` is the robot's track of that name, and `"operator-*"` every operator's microphone. Every track is kept by default.
-- A pattern that matches no track warns, and lists the tracks the recordings have. When no pattern matches at all, the export raises a `ValueError` before downloading anything.
-- Each file starts at the recording's first video frame, with silence wherever the track sent nothing, so the tracks line up with each other and with the video.
-
-Recordings without a matching track are skipped. On the [Recordings page](https://operate.adamohq.com/#/recordings), tick Export audio to add this call to the Export Dataset code.
+Files are 48 kHz WAV, or `format="flac"` or `"mp3"`, and start at the recording's first video frame, with silence where the track sent nothing, so they line up with the video. A pattern that matches nothing warns and lists the tracks there are.
