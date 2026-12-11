@@ -74,6 +74,17 @@ It opens your browser. On a machine without one, such as a robot over SSH, open 
 
 `adamo login` comes with the Python SDK. You can also create a key in **Settings → API Keys** (it starts with `ak_`) and pass it inline or set `ADAMO_API_KEY`, which takes precedence over the saved key. The SDK uses the key to find the right router for your organisation.
 
+## No Robot Yet? Simulate One
+
+With the Python SDK you can skip writing a program and teleoperate a simulated robot instead:
+
+```sh
+pip install "adamo[simulator]"
+adamo simulate yam   # two YAM arms on a table; or: adamo simulate g1 for a walking humanoid
+```
+
+It uses the key `adamo login` saved (or `ADAMO_API_KEY`, or `--api-key ak_...`), runs the robot in MuJoCo on your computer and prints a link to it on [operate.adamohq.com](https://operate.adamohq.com). Open the link and take control with a keyboard, gamepad or headset. The first run installs the simulator's dependencies, which takes a few minutes. See [Simulator](/simulator/) for the controls and options.
+
 ## Write Your Robot Program
 
 A robot program does two things: declares the cameras it streams, then blocks driving the pipeline. That's it.
@@ -274,6 +285,7 @@ For the full set of input methods (V4L2 and shared memory), see [Adding Cameras]
 ## What's Next
 
 <CardGrid>
+  <LinkCard title="Simulator" description="Teleoperate a simulated arm or humanoid, no hardware needed." href="/simulator/" />
   <LinkCard title="Adding Cameras" description="Every supported camera source, per language." href="/cameras/" />
   <LinkCard title="Receiving Control" description="Make the robot respond to the platform's gamepad / VR." href="/control/" />
   <LinkCard title="Sending and Receiving Data" description="Publish telemetry and subscribe to other robots." href="/data/" />
