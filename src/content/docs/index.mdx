@@ -1,6 +1,9 @@
 ---
 title: "Adamo"
-description: "Low-latency robotics SDK — write a robot in Python, Rust, or C and operate it from anywhere."
+description: "Low-latency robotics deployment SDK for teleoperation and robot cloud inference. Write a robot in Python, Rust, or C and operate it from anywhere."
+head:
+  - tag: title
+    content: "Robotics Deployment SDK | Adamo"
 ---
 
 import { Card, CardGrid, LinkCard } from "@astrojs/starlight/components";
@@ -19,6 +22,8 @@ A robot is a program you write in Python, Rust, or C using the Adamo SDK. Run it
   <LinkCard title="Receiving Control" description="Subscribe to gamepad and VR input from operate.adamohq.com, plus your own custom operators." href="/control/" />
   <LinkCard title="Sending and Receiving Data" description="Publish telemetry, subscribe to other robots, run one-shot queries." href="/data/" />
   <LinkCard title="Robot and Topic Discovery" description="List online robots, watch joins/leaves, and tap live topics." href="/discovery/" />
+  <LinkCard title="Training Policies" description="Fine-tune a policy on your dataset, and deploy it on your robots." href="/training/" />
+  <LinkCard title="Cloud Inference" description="Run a policy on Adamo's GPUs to drive your robot." href="/inference/" />
 </CardGrid>
 
 ## Operating Robots
