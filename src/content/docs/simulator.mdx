@@ -22,6 +22,8 @@ It prints a link to the robot on [operate.adamohq.com](https://operate.adamohq.c
 | `--name NAME` | The robot name to stream as |
 | `--viewer` | Also open a MuJoCo window |
 | `--record` | Record the robot while someone controls it (see [Recording](/recording/)) |
+| `--camera fisheye` | Give the head cameras a 120° fisheye lens, streamed with its [calibration](/cameras/#lens-calibration) |
+| `--depth` | Also stream a depth camera that viewers show as a point cloud (YAM only) |
 | `--help` | All options for the chosen robot |
 
 ## YAM arms
@@ -40,6 +42,14 @@ Two YAM arms put plastic bottles in a bin, a task from [ABC](https://abc.bot). T
 
 When every bottle is in the bin, the scene resets with new bottles.
 
+### Depth
+
+```sh
+adamo simulate --robot yam --depth
+```
+
+Also streams the left head camera as a point cloud: `head_left` is its color picture and `depth/head_left_depth` its depth (640×480, up to about 2 m), aligned pixel for pixel. The operator page's point cloud panel colors one from the other. The depth camera is always pinhole, even with `--camera fisheye`.
+
 ## G1 humanoid
 
 ```sh
@@ -51,6 +61,8 @@ adamo simulate --robot g1
 A Unitree G1 walks with NVIDIA's [GR00T whole-body controller](https://github.com/NVlabs/GR00T-WholeBodyControl). The first run downloads the robot model and the walking policies (about 34 MB). The arms hold still; the G1 only walks for now.
 
 The head has two cameras 6 cm apart, streamed as the two eyes of a [stereo pair](/cameras/#stereo-cameras) (`head_left` and `head_right`, 1920×1080 each), so a headset shows depth.
+
+With `--camera fisheye`, each eye is a 1280×960 fisheye instead.
 
 ![The G1's left-eye view: the floor ahead and the robot's hands](../../assets/screenshots/simulator-g1-head.png)
 
@@ -69,3 +81,11 @@ From a program, send a velocity in m/s and rad/s on `control/cmd_vel` at least e
 ```
 
 The robot stops by itself when every input goes quiet, so a closed tab or a dropped connection never leaves it walking. If it falls, it stands back up a second later.
+
+## Fisheye cameras
+
+```sh
+adamo simulate --camera fisheye
+```
+
+Swaps the head cameras' pinhole lenses for a 120° fisheye, like the wide-angle cameras on most robots, on either robot. The YAM's wrist cameras stay pinhole. Each camera streams with its [lens calibration](/cameras/#lens-calibration), so viewers can show the picture as captured or straighten it (see [How the viewer shows it](/cameras/#how-the-viewer-shows-it)). It needs an `adamo` SDK with lens calibration; upgrade with `pip install -U "adamo[simulator]"` if the simulator says so.
