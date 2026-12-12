@@ -66,7 +66,9 @@ import adamo
 | `Training` / `Dataset` | A training run on a hosted base model, and a dataset built on Adamo from recordings. See [Training Policies](/training/). |
 | `Datum` / `ModelInput` / `FramePointer` / `AdamParams` | What a training loop sends: examples and optimizer settings. |
 | `Embodiment` / `Joints` / `Gripper` / `Controls` / `BimanualArms` | The layout of a robot's state and action vectors. |
-| `ModelWeights` | Weights saved by a training run, which `Robot.inference` runs by `path`. |
+| `Affine` / `Curve` / `Threshold` / `Reorder` | [Transforms](/training/#transforms) between a robot's units and a model's. |
+| `ModelWeights` | Weights saved by a training run or uploaded, which `Robot.inference` runs by `path`. |
+| `upload_policy_weights` | Uploads a policy fine-tuned outside Adamo. See [Your own fine-tune](/inference/#your-own-fine-tune). |
 | `FaceBlur` | Face masking settings for a video track. |
 | `EncoderSelectionError` / `EncoderLibraryError` | No requested encoder could start. |
 | `xr` | Typed XR tracking messages and `subscribe_xr_control`. |

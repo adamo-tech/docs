@@ -134,6 +134,28 @@ A vehicle driven by commands rather than joint targets uses `adamo.Controls`, wh
 embodiment = adamo.Embodiment(state={"end_effector": adamo.Controls(6), "fingers": adamo.Gripper(2)}, action={"end_effector_delta": adamo.Controls(6), "gripper": adamo.Gripper()})
 ```
 
+#### Transforms
+
+A model learns in the units its data has. When those should differ from the robot's, such as a joint that turns the other way on the base model's robot or a gripper measured in metres where the model expects 0 to 1, put a transform on the part:
+
+```python
+embodiment = adamo.Embodiment({
+    "arm": adamo.Joints(6, transform=adamo.Affine(scale=[1, -1, -1, 1, 1, 1])),
+    "gripper": adamo.Gripper(transform=adamo.Curve(robot=[0.0, 0.05], model=[0.0, 1.0])),
+})
+```
+
+Adamo applies it to the recorded states and actions it trains on and to the robot's state at inference, and undoes it on the actions it sends.
+
+| Transform | What the model sees |
+|-----------|---------------------|
+| `Affine(scale=1.0, offset=0.0)` | `value * scale + offset`. One number, or one per value of the part. |
+| `Curve(robot, model)` | The value along the line through the points `(robot[i], model[i])`, held flat outside them. |
+| `Threshold(threshold, low=0.0, high=1.0)` | `high` above `threshold`, otherwise `low`. Actions are thresholded the same way on their way to the robot. |
+| `Reorder(indices)` | The part's values in the order of `indices`. |
+
+`transform` converts the part in both vectors, and `state_transform` and `action_transform` convert one. A list of transforms applies in order.
+
 `seed` fixes the initial adapters, the noise and the frames drawn. `name` and `tags` label the run on the Training page, where a `/` in `name` makes folders. `regions` works as in [Choosing the region](/inference/#choosing-the-region).
 
 ## The training loop
