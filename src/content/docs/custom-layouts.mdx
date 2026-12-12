@@ -185,32 +185,128 @@ adamo layout remove humanoid --name car
 
 Widgets give operators what the cameras cannot show. A widget is an [A2UI](https://a2ui.org) v1.0 surface, drawn by the official A2UI React renderer: a flat list of components, each with a unique `id`, starting from the one whose id is `root`. Containers name their children by id.
 
+![A robot's page filled with widgets that show every component: text sizes and colors, buttons, grids and cards, switches, tabs, readouts, charts, images and four panel backgrounds](../../assets/screenshots/widget-gallery.png)
+
+This page is [`widget-gallery.json`](/examples/widget-gallery.json), a layout that uses every component and option below, so copy from it. [`widget-gallery.py`](/examples/widget-gallery.py) is a robot that sets it and streams the state it reads.
+
+### Components
+
+Layout:
+
 | Component | Properties |
 |---|---|
-| `Row`, `Column` | `children` (ids), `justify` (`start`, `center`, `end`, `spaceBetween`, `spaceAround`, `spaceEvenly`, `stretch`), `align` (`start`, `center`, `end`, `stretch`) |
-| `Text` | `text` (Markdown), `variant` (`body`, `caption`) |
-| `Card` | `child` |
-| `Divider` | `axis` (`horizontal`, `vertical`) |
-| `Button` | `child`, `variant` (`default`, `primary`, `borderless`), `action` |
-| `Image`, `Icon`, `Video`, `AudioPlayer`, `List`, `Tabs`, `Modal`, `TextField`, `CheckBox`, `ChoicePicker`, `Slider`, `DateTimeInput` | As the [A2UI v1.0 basic catalog](https://a2ui.org) defines them |
+| `Row`, `Column` | `children` (ids), `justify` (`start`, `center`, `end`, `spaceBetween`, `spaceAround`, `spaceEvenly`, `stretch`), `align` (`start`, `center`, `end`, `stretch`), `gap` (pixels), `wrap` (`true` moves children that do not fit onto another line) |
+| `Grid` | `children` (ids), `columns` (how many equal columns), `gap` (pixels, 8) |
+| `Spacer` | Takes the free space of its `Row` or `Column`, pushing its neighbors apart |
+| `Card` | `child`, `fillColor`, `fillOpacity`, `outlineColor`, `outlineWidth` |
+| `Divider` | `axis` (`horizontal`, `vertical`), `color` |
+| `List` | `children` (ids), `direction` (`vertical`, `horizontal`), `align` |
+| `Tabs` | `tabs` (`[{"title", "child"}]`) |
+| `Modal` | `trigger` (the id of the component that opens it), `content` (the id it shows over the whole page) |
+
+Text and media:
+
+| Component | Properties |
+|---|---|
+| `Text` | `text` (Markdown), `variant` (`body`, `caption`), `color`, `size` (`xs`, `sm`, `md`, `lg`, `xl`, `2xl`, `3xl`), `fontWeight` (`normal`, `medium`, `semibold`, `bold`), `textAlign` (`start`, `center`, `end`) |
+| `Icon` | `name` (listed below), `color`, `size` (pixels, 24) |
+| `Image` | `url`, `description`, `fit` (`contain`, `cover`, `fill`, `none`, `scaleDown`), `variant` (`icon`, `avatar`, `smallFeature`, `mediumFeature`, `largeFeature`, `header`) |
+| `Video` | `url`, `posterUrl` |
+| `AudioPlayer` | `url`, `description` |
+
+Readouts:
+
+| Component | Properties |
+|---|---|
 | `Gauge` | `value`, `min` (0), `max` (1), `unit`, `color`, `decimals` (1) |
 | `Bar` | `value`, `min` (0), `max` (1), `label`, `color`, `axis` (`vertical`, `horizontal`) |
 | `Badge` | `text`, `color` |
+| `Stat` | `value` (text), `label`, `unit`, `caption`, `color` |
+| `KeyValueList` | `items` (`[{"label", "value", "color"}]`, one row each) |
+| `PulseIndicator` | `label`, `color` (`emerald`), `pulse` (`true`; `false` for a steady dot) |
+| `Alert` | `text`, `title`, `color` (`amber`) |
 | `Sparkline` | `values` (numbers, newest last), `min`, `max` (the values' range by default), `label`, `unit`, `color`, `decimals` |
+| `LineChart` | `series` (`[{"label", "values", "color"}]`, each `values` numbers, newest last), `min`, `max` (the range of all values by default), `unit`, `decimals` |
 
-`Gauge`, `Bar`, `Badge` and `Sparkline` are made for robots; the rest come from the A2UI basic catalog. Any component in a `Row` or `Column` takes `weight`, its share of the free space. Colors are `sky`, `amber`, `emerald`, `red`, `white`, `gray` or any CSS color.
+Controls:
 
-`Text` is Markdown, so `#` to `#####` make headings, and `#####` is a small uppercase label. The basic catalog's functions format values: `{"@call": "formatNumber", "args": {"value": ..., "decimals": 2}}` shows a number, and `{"@call": "formatString", "args": {"value": "## ${/mast/height_m} m"}}` mixes text and values.
+| Component | Properties |
+|---|---|
+| `Button` | `child`, `variant` (`default`, `primary`, `borderless`), `action`, `color` (its text), `fillColor`, `fillOpacity`, `outlineColor`, `outlineWidth`, `size` (`sm`, `md`, `lg`), `disabled`, `loading` (`true` shows a spinner and blocks presses) |
+| `Switch` | `value` (`true` or `false`), `label`, `action`, `color`, `disabled` |
+| `SegmentedControl` | `value` (the chosen option's value), `options` (`[{"label", "value"}]`), `action`, `color`, `disabled` |
+| `Slider` | `value`, `min` (0), `max`, `steps`, `label` |
+| `CheckBox` | `value`, `label` |
+| `ChoicePicker` | `value` (a list of the chosen values), `options` (`[{"label", "value"}]`), `variant` (`mutuallyExclusive`, `multipleSelection`), `displayStyle` (`checkbox`, `chips`), `label` |
+| `TextField` | `value`, `label`, `placeholder`, `variant` (`shortText`, `longText`, `number`, `obscured`) |
+| `DateTimeInput` | `value`, `label`, `enableDate`, `enableTime`, `min`, `max` |
+
+`Grid`, `Spacer`, `Switch`, `SegmentedControl` and the readouts are made for robots; the rest come from the A2UI basic catalog, with colors and sizes added. Any component in a `Row` or `Column` takes `weight`, its share of the free space.
+
+`Icon` names are `accountCircle`, `add`, `arrowBack`, `arrowForward`, `attachFile`, `calendarToday`, `call`, `camera`, `check`, `close`, `delete`, `download`, `edit`, `event`, `error`, `fastForward`, `favorite`, `favoriteOff`, `folder`, `help`, `home`, `info`, `locationOn`, `lock`, `lockOpen`, `mail`, `menu`, `moreVert`, `moreHoriz`, `notificationsOff`, `notifications`, `pause`, `payment`, `person`, `phone`, `photo`, `play`, `print`, `refresh`, `rewind`, `search`, `send`, `settings`, `share`, `shoppingCart`, `skipNext`, `skipPrevious`, `star`, `starHalf`, `starOff`, `stop`, `upload`, `visibility`, `visibilityOff`, `volumeDown`, `volumeMute`, `volumeOff`, `volumeUp` and `warning`.
+
+`Text` is Markdown, so `#` to `#####` make headings, and `#####` is a small uppercase label. `size`, `fontWeight` and `color` override what the heading or variant gives. The A2UI basic catalog's functions format values: `{"@call": "formatNumber", "args": {"value": ..., "decimals": 2}}` shows a number, and `{"@call": "formatString", "args": {"value": "## ${/mast/height_m} m"}}` mixes text and values.
+
+### Colors
+
+Color tells operators what needs their attention before they read a word: a red stop button, an amber warning. Colors are `sky`, `amber`, `emerald`, `red`, `white`, `gray` or any CSS color, such as `#ff6600`.
+
+On a `Button` or `Card`, `fillColor` alone is solid and `fillOpacity` (0 to 1) makes it see-through, while `fillOpacity` alone keeps the component's own color. `outlineWidth` is in pixels, 1 by default and 0 for no outline.
+
+```json
+{"id": "stop", "component": "Button", "child": "stop_label", "fillColor": "red", "color": "white", "size": "lg", "action": {"event": {"name": "stop"}}}
+```
+
+A widget can also color the panel behind its components, next to `components`:
+
+```json
+"drive": {
+  "background": "#0a3d62",
+  "backgroundOpacity": 0.9,
+  "components": [...]
+}
+```
+
+`backgroundOpacity` runs from 0, see-through, to 1, solid. VR's panels are slightly see-through unless the widget sets one of the two: `background` alone is solid, and `backgroundOpacity` alone keeps the default dark color.
+
+### Images
+
+Some things are quicker to show than to describe: which controller button does what, which port is which. An `Image`'s `url` is the picture itself as a data URI, or an https URL. Prefer the data URI: it keeps the layout in one file, and VR cannot draw a picture served by another site.
+
+Draw a diagram as an SVG. Give the `<svg>` a `width` and `height` as well as its `viewBox`, or it can collapse to nothing, then URL-encode it and put `data:image/svg+xml;utf8,` in front. A photo is `data:image/png;base64,...` or `data:image/jpeg;base64,...`.
+
+```json
+{"id": "warning", "component": "Image", "fit": "contain", "description": "Warning", "url": "data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 100' width='120' height='100'%3E%3Cpath d='M60 8 L112 92 H8 Z' fill='%23fbbf24'/%3E%3C/svg%3E"}
+```
+
+To keep a large picture out of the way, put it in a tab of a `Tabs`, or make it the `content` of a `Modal`, which opens over the whole page when the operator clicks its `trigger`. To let the robot decide when it shows, [hide the widget](#showing-and-hiding-a-widget).
 
 ### Showing the robot's state
 
-A widget is only useful if it is live. Any value, such as `value`, `values`, `text`, `color`, `min`, `max`, `unit` or `label`, can be `{"@path": "/key/field"}` instead of a literal, which reads the robot's [state](/state/). The first segment is the state key and the rest is a JSON pointer into its value, so `/drive/speed_kmh` reads `speed_kmh` from the state key `drive`, and `/arms/left/2` reads the third item of the list `left`. Style properties (`variant`, `justify`, `align`, `axis`, `decimals`, `weight`) take literals only.
+A widget is only useful if it is live. Any value, such as `value`, `values`, `text`, `url`, `color`, `fillColor`, `outlineColor`, `min`, `max`, `unit`, `label`, `disabled` or `loading`, can be `{"@path": "/key/field"}` instead of a literal, which reads the robot's [state](/state/). The first segment is the state key and the rest is a JSON pointer into its value, so `/drive/speed_kmh` reads `speed_kmh` from the state key `drive`, and `/arms/left/2` reads the third item of the list `left`. Style properties (`variant`, `justify`, `align`, `axis`, `decimals`, `weight`, `size`, `fontWeight`, `textAlign`, `gap`, `wrap`, `columns`, `fillOpacity`, `outlineWidth`) take literals only.
 
 The robot streams the state with its SDK, and the widget updates as it changes:
 
 ```python
 state = robot.state_store()
 state.set("drive", {"speed_kmh": 4.2, "gear": "D"})
+```
+
+### Showing and hiding a widget
+
+Some widgets are needed only now and then: a controller map while the operator learns the robot, a warning panel when something is wrong. Rather than switch layouts for them, bind the widget's `visible`, next to its `components`:
+
+```json
+"controller_map": {
+  "visible": {"@path": "/help/controller_map"},
+  "components": [...]
+}
+```
+
+The widget shows only while that value is `true`, on the page and in VR. While it is hidden, the rest of the robot's layout takes its space. The robot shows and hides it with its state:
+
+```python
+state.set("help", {"controller_map": True})
 ```
 
 ### Sending commands
@@ -225,6 +321,14 @@ def on_drive_widget(sample):
 ```
 
 The message is `{"version": "1.0", "action": {"name", "surfaceId", "sourceComponentId", "timestamp", "context"}}`, where `surfaceId` is the widget's name. Context values can read the state too, at the moment of the press. Pressing a button takes control of the robot first, as driving it would.
+
+The other controls hold a value, so bind their `value` to a path. An operator's change is written to that path on their page. A `Switch` or `SegmentedControl` then sends its `action`; a `Slider`, `CheckBox`, `ChoicePicker`, `TextField` or `DateTimeInput` sends nothing, so pair it with a `Button`. Either way the action's context reads the new value from the same path:
+
+```json
+{"id": "lights", "component": "Switch", "label": "Work lights", "value": {"@path": "/lights/on"}, "action": {"event": {"name": "set_lights", "context": {"on": {"@path": "/lights/on"}}}}}
+```
+
+Bind to a key the robot streams, and have the robot set it when it applies the action, so every operator sees what the robot is doing rather than what was last clicked.
 
 ### Clicking widgets in VR
 
