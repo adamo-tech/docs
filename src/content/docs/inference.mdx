@@ -135,11 +135,11 @@ A checkpoint expects the units its training data had. If your training code chan
 
 - pi0.5 takes up to 3 cameras.
 - GR00T N1.7 takes one image key per camera of the checkpoint, in its order, and an `embodiment` whose parts have the names and sizes of the checkpoint's state and action keys. A checkpoint that reads several frames per step is refused.
-- MolmoAct2 checkpoints must use `q01_q99` normalization.
+- MolmoAct2 checkpoints must use `q01_q99` normalization and the base model's configuration, apart from `max_action_horizon`.
 - Praxis-1, OpenWAM-α, Verne V0.5 and ABC-DiT run an upload on the base model's robot: the same cameras, state and action as the [hosted checkpoint](#hosted-models). OpenWAM-α and Praxis-1 also need the base model's configuration unchanged. An `openwam/OpenWAM-Alpha-RoboTwin` upload reads the same vector as its action for its state: each arm's end-effector pose and gripper, left then right.
 - `black-forest-labs/flux-3-action-so101` and `openwam/OpenWAM-Alpha` take no uploads.
 
-An uploaded policy starts without the warm copy Adamo keeps of its hosted checkpoints, so its first step comes later. A GR00T N1.7 upload also builds its TensorRT engines on its first run. Uploaded policies count towards your plan's storage.
+Uploads of Praxis-1, ABC-DiT and the MolmoAct2 robot checkpoints start from the warm copy Adamo keeps of their base model, and so do pi0.5 uploads with the base model's `action_horizon`. Other uploads start without one, so their first step comes later. A GR00T N1.7 upload also builds its TensorRT engines on its first run. Uploaded policies count towards your plan's storage.
 
 ### From the terminal, the web app or an agent
 
