@@ -10,7 +10,7 @@ Run a policy on the cloud on Adamo's GPUs to drive your robots. The robot stream
 robot.inference(policy: str, *, regions: list[str] = [], stale_observation_seconds: float | None = 2.0, **arguments) -> Inference
 ```
 
-`policy` is a path you [saved weights at](/training/#saving-states-and-policies), or a model Adamo hosts.
+`policy` is a path you [saved weights at](/training/#saving-states-and-policies) or [uploaded a fine-tune to](#your-own-fine-tune), or a model Adamo hosts.
 
 ```python
 with robot.inference("my-fine-tuned-policy/final", task="stack four cubes") as run:
@@ -28,7 +28,7 @@ robot.inference(
 
 ## Hosted models
 
-A hosted model runs zero-shot on the robot it was trained for. For another robot or task, fine-tune one of the [base models](/training/#base-models) and run your saved weights. Cameras are listed in the order the model reads them.
+A hosted model runs zero-shot on the robot it was trained for. For another robot or task, fine-tune one of the [base models](/training/#base-models) and run your saved weights, or upload [your own fine-tune](#your-own-fine-tune). Cameras are listed in the order the model reads them.
 
 ### pi0.5
 
@@ -90,6 +90,77 @@ A hosted model runs zero-shot on the robot it was trained for. For another robot
 | Checkpoint | Robot, inputs and actions |
 |------------|---------------------------|
 | `abc/dit-bottles` | Bimanual YAM, trained on the ABC sim. Takes only `task`. |
+
+## Your own fine-tune
+
+If you already fine-tuned a hosted model with its own training code, upload the checkpoint to Adamo and run inference like any other policy:
+
+```python
+adamo.upload_policy_weights(
+    "checkpoints/pi05_my_robot/my-run/29999", "my-robot/pen-uncap",
+    base_model="physical-intelligence/pi0.5",
+    images=["top", "left_wrist", "right_wrist"], state=["joints"], action=["control/joints"], frame_rate=50,
+    embodiment=adamo.BimanualArms(),
+    action_horizon=50, relative_joints=True,
+)
+
+robot.inference("my-robot/pen-uncap", task="uncap the pen")
+```
+
+```python
+adamo.upload_policy_weights(checkpoint, path: str, *, base_model: str, images: list[str], state: list[str], action: list[str] | dict[str, int], frame_rate: int, embodiment: Embodiment | None = None, ttl_seconds: int | None = None, override: bool = False, tags: list[str] = [], **options) -> ModelWeights
+```
+
+- `checkpoint` is the folder or file to your fine-tuned checkpoint, as in the table below.
+- `base_model` is the hosted model you fine-tuned from.
+- `images`, `state`, `action` and `frame_rate` map the model to your robot's keys, as for a hosted model. Give several action keys their share of the action: `action={"control/arm": 7, "control/gripper": 1}`.
+- `embodiment` describes the state and action vectors the checkpoint was trained on, part by part, as in [training](/training/#embodiment). It defaults to the base model's robot.
+- `options` are the settings the checkpoint does not hold, listed per model below.
+- `path`, `ttl_seconds`, `override` and `tags` work as for [saved policies](/training/#saving-states-and-policies).
+
+A checkpoint expects the units its training data had. If your training code changed them on the way in, such as a flipped joint or a rescaled gripper, declare the same change on the part with a [transform](/training/#transforms). Adamo then applies it to the robot's state and undoes it on the actions.
+
+### What each model needs
+
+| Model | `checkpoint` | Options |
+|-------|--------------|---------|
+| pi0.5 | A step folder of an openpi JAX training run, the one that holds `params` and `assets`. | `action_horizon`. `relative_joints`: whether joint actions were trained relative to the state, as openpi's `DeltaActions` does. `discrete_state_input`, `True` by default. `norm_stats_asset` when `assets` holds several. |
+| GR00T N1.7 | A `checkpoint-<step>` folder of the fine-tuning output. | `image_height` and `image_width`, the frame size of your training videos, which each camera frame is letterboxed to. `embodiment_tag`, `"new_embodiment"` by default. |
+| MolmoAct2 | The folder `python -m olmo.hf_model.convert_molmoact2_to_hf` wrote. | `norm_tag` when `norm_stats.json` holds several. |
+| FLUX 3 Action | The folder `flux-action export-checkpoint` wrote. | `sampler`, `num_inference_steps`, `sampler_shift` and `guidance_scale`, each only when the checkpoint's `config.json` leaves it unset. |
+| Praxis-1 | The `model` folder of a save, `step-<step>/model`. | None. |
+| OpenWAM-α | The run folder, the one that holds `config.yaml`. | `step` when the folder holds several checkpoints. |
+| Verne V0.5 | The folder that holds `config.json` and `model.safetensors`. | None. |
+| ABC-DiT | The `<step>.pt` file `train.py` wrote. | None. |
+
+- pi0.5 takes up to 3 cameras.
+- GR00T N1.7 takes one image key per camera of the checkpoint, in its order, and an `embodiment` whose parts have the names and sizes of the checkpoint's state and action keys. A checkpoint that reads several frames per step is refused.
+- MolmoAct2 checkpoints must use `q01_q99` normalization and the base model's configuration, apart from `max_action_horizon`.
+- Praxis-1, OpenWAM-α, Verne V0.5 and ABC-DiT run an upload on the base model's robot: the same cameras, state and action as the [hosted checkpoint](#hosted-models). OpenWAM-α and Praxis-1 also need the base model's configuration unchanged. An `openwam/OpenWAM-Alpha-RoboTwin` upload reads the same vector as its action for its state: each arm's end-effector pose and gripper, left then right.
+- `black-forest-labs/flux-3-action-so101` and `openwam/OpenWAM-Alpha` take no uploads.
+
+Uploads of Praxis-1, ABC-DiT and the MolmoAct2 robot checkpoints start from the warm copy Adamo keeps of their base model, and so do pi0.5 uploads with the base model's `action_horizon`. Other uploads start without one, so their first step comes later. A GR00T N1.7 upload also builds its TensorRT engines on its first run. Uploaded policies count towards your plan's storage.
+
+### From the terminal, the web app or an agent
+
+`adamo policy upload` takes the same arguments. `--embodiment` is a JSON file of the parts, and each option is a `--option`:
+
+```bash
+adamo policy upload checkpoints/pi05_my_robot/my-run/29999 my-robot/pen-uncap --base-model physical-intelligence/pi0.5 --images top left_wrist right_wrist --state joints --action control/joints --frame-rate 50 --embodiment robot.json --option action_horizon=50 --option relative_joints=true
+```
+
+```json
+{
+  "parts": {
+    "left_arm": { "kind": "joints", "size": 6, "side": "left", "transform": { "type": "affine", "scale": [1, -1, -1, 1, 1, 1] } },
+    "left_gripper": { "kind": "gripper", "size": 1, "side": "left" },
+    "right_arm": { "kind": "joints", "size": 6, "side": "right" },
+    "right_gripper": { "kind": "gripper", "size": 1, "side": "right" }
+  }
+}
+```
+
+`kind` is `joints`, `gripper` or `controls`. `state` and `action` beside `parts` hold the parts only one vector has. Agents upload with the [MCP server](/mcp/)'s `upload_policy`. On the web app's [Policies page](https://operate.adamohq.com/#/policies), **Upload** gives the command and a prompt for your agent to copy.
 
 ## Changing the task
 
