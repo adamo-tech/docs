@@ -139,13 +139,13 @@ Attach a camera track that the SDK captures, encodes, and publishes. Pass exactl
 |--------|----------------|
 | `device=` | Optional. Omit it to capture the driver's preferred uncompressed format, or pass `"MJPEG"` to capture MJPEG (decoded on the CPU before encoding). |
 | `pipeline=` | Optional. Omit it to accept the pipeline's raw output, or pass `"NV12"`, `"YUY2"`, `"UYVY"`, or `"MJPEG"`. |
-| `shm=` | Required, together with `width` and `height`, matching the producer exactly. Raw formats only: `NV12`, `NV21`, `I420`, `YUY2`, `UYVY`, `BGRA`, `RGBA`, `BGRX`, `RGBX`, `RGB`, `BGR`, `GRAY8`, `GRAY16_LE`. |
+| `shm=` | Required, together with `width` and `height`, matching the producer exactly. Raw formats include `NV12`, `NV21`, `I420`, `YUY2`, `UYVY`, `BGRA`, `RGBA`, `BGRX`, `RGBX`, `RGB`, `BGR`, `GRAY8`, `GRAY16_LE`. |
 
 Omitting `encoder` selects a hardware encoder for `codec`, which is the recommended setting; there is no automatic software fallback. Explicit choices on Linux are `"nvenc"`, `"vaapi"`, `"v4l2m2m"` (Raspberry Pi 4 and Qualcomm), and `"jetson"` (aarch64 builds with Jetson support); `"vtenc_h264"` on macOS. `"openh264"` is CPU encoding for [boards with no hardware encoder](/cameras/#boards-with-no-hardware-encoder), such as the Raspberry Pi 5; it is not recommended anywhere else, and on a host with encoder hardware it fails unless a person has [unlocked it on that host](/cameras/#software-encoding-on-a-host-with-a-hardware-encoder). If startup fails with an `EncoderSelectionError` on any other host, see [No hardware encoder found](/cameras/#no-hardware-encoder-found) before changing `encoder`. GStreamer element names such as `"nvh264enc"`, `"vah264enc"`, and `"nvv4l2h264enc"` are accepted as aliases.
 
 `width`, `height`, and `fps` set the track's output for every source and default to 1280x720 at 30 fps. A `pipeline=` source is converted and scaled to them rather than published at its own size, so pass the pipeline's output size explicitly. The pipeline must end in system memory; see [GStreamer Pipelines](/cameras/#gstreamer-pipelines).
 
-`rate_control` overrides the hardware encoder's rate-control mode: `"cbr"` (constant bitrate) or `"vbr"` (variable bitrate). Omit it to keep the encoder's default, which follows `adaptive_bitrate`. Pair `"vbr"` with `adaptive_bitrate=False` to hold a fixed quality budget while simple scenes use fewer bits. On VA-API, an explicit `rate_control` is strict for H.264: startup fails if the GPU lacks that mode. With it omitted, the encoder switches to CBR when the GPU lacks VBR (and the reverse), and fails only if the GPU supports neither, for example a GPU limited to constant-QP.
+`rate_control` overrides the hardware encoder's rate-control mode: `"cbr"` (constant bitrate) or `"vbr"` (variable bitrate). Omit it to keep the encoder's default, which follows `adaptive_bitrate`. On VA-API, an explicit `rate_control` is strict for H.264: startup fails if the GPU lacks that mode. With it omitted, the encoder switches to CBR when the GPU lacks VBR (and the reverse), and fails only if the GPU supports neither, for example a GPU limited to constant-QP.
 
 With `allow_missing=True` a track waits for a late or idle source until `close()`; otherwise it fails after ten seconds without a frame.
 
@@ -153,7 +153,11 @@ With `allow_missing=True` a track waits for a late or idle source until `close()
 
 `lens` publishes the camera's lens calibration so viewers can undistort the picture: one `Lens` for a mono track or an eye track, a `(left, right)` pair for a `stereo=True` track. See [Lens calibration](#lens-calibration).
 
-Encoded shared-memory input (MJPEG, H.264, H.265) and `passthrough` are not supported by the Python `Robot` in this release.
+<Aside type="note" title="H.264 input requires SDK 1.1.5 or later">
+  Prefer raw frames. If your source only provides H.264, use `pixel_format="h264"`
+  with a Linux V4L2 device, shared memory, or a caller-fed `robot.video()` track.
+  See [Transcode an H.264 source](/cameras/#transcode-an-h264-source) for examples.
+</Aside>
 
 ### `Robot.video`
 
