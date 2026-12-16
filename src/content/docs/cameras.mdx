@@ -4,6 +4,7 @@ description: "V4L2 devices and raw or encoded shared-memory video"
 ---
 
 import { Aside, Tabs, TabItem } from "@astrojs/starlight/components";
+import LinkedTabs from "../../components/LinkedTabs.astro";
 
 Adamo encodes camera frames with a hardware H.264 encoder and publishes them as named tracks. You attach as many tracks as you want — one per camera — and they run in parallel.
 
@@ -87,58 +88,6 @@ robot.attach_video(
     pixel_format="mjpeg",
 )
 ```
-
-## Transcode an H.264 source
-
-<Aside type="caution" title="Requires SDK 1.1.5 or later">
-  Transcoding is strongly discouraged when the source can provide raw frames.
-  Request raw frames to avoid an extra encode/decode cycle and its latency.
-  Use H.264 input when the source only provides encoded video.
-</Aside>
-
-Set `pixel_format="h264"` and match the source width, height, and frame rate.
-Adamo decodes the pictures and re-encodes them for the track. The output codec
-defaults to H.264, and adaptive bitrate is enabled by default.
-
-<Tabs>
-<TabItem label="Linux V4L2 camera">
-
-Choose an H.264 mode listed by `v4l2-ctl -d /dev/video0 --list-formats-ext`.
-
-```python
-robot.attach_video("front", device="/dev/video0", pixel_format="h264",
-                   width=1920, height=1080, fps=30, bitrate_kbps=3000)
-robot.run()
-```
-
-</TabItem>
-<TabItem label="Shared memory">
-
-Publish one complete Annex-B H.264 access unit per iceoryx2 sample.
-Include SPS and PPS with the first IDR keyframe.
-
-```python
-robot.attach_video("front", shm="camera/front/encoded", pixel_format="h264",
-                   width=1920, height=1080, fps=30, bitrate_kbps=3000)
-robot.run()
-```
-
-</TabItem>
-<TabItem label="Application-supplied frames">
-
-Send one complete Annex-B H.264 access unit per call. Include SPS and PPS
-with the first IDR keyframe.
-
-```python
-track = robot.video("front", pixel_format="h264",
-                    width=1920, height=1080, fps=30, bitrate_kbps=3000)
-for access_unit in camera_access_units:  # bytes from your source
-    track.send(access_unit)
-track.close()
-```
-
-</TabItem>
-</Tabs>
 
 ## Multiple Cameras
 
@@ -860,6 +809,58 @@ external tee sources. The SDK currently probes GStreamer source caps before
 starting the real track, and live external `shmsrc` sources can stall there
 before `video/<track>/alive` is declared. The `shmsink` → `shm-publisher` →
 SDK `shm=` path above is the reliable path today.
+
+## Transcode an H.264 source
+
+<Aside type="caution" title="Requires SDK 1.1.5 or later">
+  Transcoding is strongly discouraged when the source can provide raw frames.
+  Request raw frames to avoid an extra encode/decode cycle and its latency.
+  Use H.264 input when the source only provides encoded video.
+</Aside>
+
+Set `pixel_format="h264"` and match the source width, height, and frame rate.
+Adamo decodes the pictures and re-encodes them for the track. The output codec
+defaults to H.264, and adaptive bitrate is enabled by default.
+
+<LinkedTabs id="transcode-h264">
+<TabItem label="Linux V4L2 camera">
+
+Choose an H.264 mode listed by `v4l2-ctl -d /dev/video0 --list-formats-ext`.
+
+```python
+robot.attach_video("front", device="/dev/video0", pixel_format="h264",
+                   width=1920, height=1080, fps=30, bitrate_kbps=3000)
+robot.run()
+```
+
+</TabItem>
+<TabItem label="Shared memory">
+
+Publish one complete Annex-B H.264 access unit per iceoryx2 sample.
+Include SPS and PPS with the first IDR keyframe.
+
+```python
+robot.attach_video("front", shm="camera/front/encoded", pixel_format="h264",
+                   width=1920, height=1080, fps=30, bitrate_kbps=3000)
+robot.run()
+```
+
+</TabItem>
+<TabItem label="Application-supplied frames">
+
+Send one complete Annex-B H.264 access unit per call. Include SPS and PPS
+with the first IDR keyframe.
+
+```python
+track = robot.video("front", pixel_format="h264",
+                    width=1920, height=1080, fps=30, bitrate_kbps=3000)
+for access_unit in camera_access_units:  # bytes from your source
+    track.send(access_unit)
+track.close()
+```
+
+</TabItem>
+</LinkedTabs>
 
 ## Masking Faces
 
