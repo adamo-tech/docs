@@ -1,0 +1,57 @@
+---
+import { Tabs } from "@astrojs/starlight/components";
+
+interface Props {
+  id: string;
+  syncKey?: string;
+}
+
+const { id, syncKey } = Astro.props;
+---
+
+<div data-linked-tabs={id}>
+  <Tabs syncKey={syncKey}><slot /></Tabs>
+</div>
+
+<script>
+  customElements.whenDefined("starlight-tabs").then(() => {
+    const tabs = new Map<string, HTMLAnchorElement>();
+
+    for (const group of document.querySelectorAll<HTMLElement>("[data-linked-tabs]")) {
+      const list = group.querySelector('[role="tablist"]');
+      if (!list) continue;
+
+      for (const tab of list.querySelectorAll<HTMLAnchorElement>('a[role="tab"]')) {
+        const slug = tab.textContent.trim().toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-|-$/g, "");
+        const id = `${group.dataset.linkedTabs}-${slug}`;
+        // Target the visible list item and keep Starlight's tab and panel IDs intact.
+        tab.parentElement!.id = id;
+        tab.href = `#${id}`;
+        tabs.set(tab.hash, tab);
+      }
+
+      // Starlight handles selection on the tab before the event bubbles to the list.
+      function updateHash(event: Event) {
+        if (!event.defaultPrevented) return;
+        const selected = list?.querySelector<HTMLAnchorElement>('[aria-selected="true"]');
+        if (selected && selected.hash !== location.hash) {
+          history.replaceState(history.state, "", selected.hash);
+        }
+      }
+      list.addEventListener("click", updateHash);
+      list.addEventListener("keydown", updateHash);
+    }
+
+    function openLinkedTab() {
+      const tab = tabs.get(location.hash);
+      if (!tab) return;
+      tab.click();
+      tab.scrollIntoView({ inline: "nearest" });
+    }
+
+    window.addEventListener("hashchange", openLinkedTab);
+    openLinkedTab();
+  });
+</script>
