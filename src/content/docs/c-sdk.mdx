@@ -557,30 +557,20 @@ opts.reliability  = "legacy";   // pin the legacy Adamo protocol for this track
 adamo_robot_attach_video_shm_configured(robot, "main", "camera/front", &opts);
 ```
 
-To transcode encoded shared-memory video, set `pixel_format` to the input codec,
-set `codec` to the desired output codec, and leave `passthrough` at its default
-zero value. Each shared-memory sample must contain one complete Annex-B access
-unit:
+For a shared-memory producer that only provides H.264, use SDK 1.1.5 or later.
+Set `pixel_format` to `"h264"` and match the dimensions and frame rate to the producer.
 
 ```c
 adamo_video_options_t opts = adamo_video_options_default();
-opts.width          = 1920;
-opts.height         = 1080;
-opts.pixel_format   = "h265";       // input in shared memory
-opts.codec          = "h264";       // output sent through Adamo
-opts.bitrate_kbps   = 4000;
-opts.fps            = 30;
-opts.backend        = adamo_video_backend_t_ADAMO_VIDEO_BACKEND_HW_PIPELINE;
-opts.passthrough    = 0;
-
-adamo_robot_attach_video_shm_configured(
-    robot, "front", "camera/front/encoded", &opts);
+opts.pixel_format = "h264";
+opts.width = 1920;
+opts.height = 1080;
+opts.fps = 30;
+opts.bitrate_kbps = 3000;
+adamo_robot_attach_video_shm_configured(robot, "front", "camera/front/encoded", &opts);
 ```
 
-Set `passthrough` to a non-zero value only when the input and output codecs
-match and the encoded access units should be forwarded without decoding or
-re-encoding. See [Adding Cameras: transcoding encoded shared memory](/cameras/#transcode-h264-or-h265-from-shared-memory)
-for the wire format, backend prerequisites, and encoder names.
+See [Transcode an H.264 source](/cameras/#transcode-an-h264-source) for the input format.
 
 The C++ wrapper exposes `reliability` on `adamo::VideoOptions` as well (an
 empty string selects the Adamo protocol):

@@ -596,39 +596,22 @@ one complete frame per iceoryx2 `[u8]` sample with no timestamps, headers, or
 metadata prepended. `pixel_format` must match the producer's payload layout;
 use `"mjpeg"` when each sample is a complete JPEG frame.
 
-For an encoded source, use `attach_shm_with_options`, set the source format to
-`"h264"` or `"h265"`, select the output `codec`, and leave `passthrough` false.
-Each sample must be one complete Annex-B access unit:
+On SDK 1.1.5 or later, a producer that only provides H.264 can publish one
+Annex-B access unit per sample. Match the dimensions and frame rate to the producer.
 
 ```rust
-use adamo::{Protocol, Robot, VideoBackend, VideoOptions};
-
-let mut robot = Robot::new(&api_key, Some("my-robot"), Protocol::Quic)?;
-let options = VideoOptions {
+let options = adamo::VideoOptions {
     width: 1920,
     height: 1080,
-    codec: "h264".into(),
-    bitrate_kbps: 4000,
     fps: 30,
-    backend: VideoBackend::HwPipeline,
-    passthrough: false,
-    ..VideoOptions::default()
+    bitrate_kbps: 3000,
+    ..Default::default()
 }
-.with_source_format("h265");
-
-robot.attach_shm_with_options(
-    "front",
-    "camera/front/encoded",
-    &options,
-)?;
-robot.run()?;
+.with_source_format("h264");
+robot.attach_shm_with_options("front", "camera/front/encoded", &options)?;
 ```
 
-This decodes H.265 from shared memory and sends H.264 through Adamo. Use
-`VideoBackend::GStreamer` to force the GStreamer path. Set `passthrough: true`
-only when the input and output codecs match and no decode/re-encode is wanted.
-See [Adding Cameras: transcoding encoded shared memory](/cameras/#transcode-h264-or-h265-from-shared-memory)
-for the producer wire format and host encoder names.
+See [Transcode an H.264 source](/cameras/#transcode-an-h264-source) for the input format.
 
 <Aside>The `attach_gst(...)` GStreamer pipeline path is still present in the crate but deprecated for new code; use V4L2 or shared memory instead.</Aside>
 
