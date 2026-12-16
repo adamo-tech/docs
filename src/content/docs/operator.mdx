@@ -14,41 +14,85 @@ You build your own operator when you outgrow the hosted UI:
 - A leader/follower rig (GELLO, Aloha) where one robot's joint state drives another.
 - A browser app for an end customer that should never see operate.adamohq.com.
 
-The pattern is symmetric: an operator is just another `Session` (Rust/C) or TypeScript session participant. The operator publishes; the robot subscribes. Same SDK, same wire format, same priority knobs.
-
 ## The Operator / Robot Pattern
 
-A control loop has two sides:
+The operator publishes commands and receives video, audio, or telemetry. The robot subscribes to the commands and streams its sensors back. Both sides use the same organization. The SDK adds the organization prefix to topic names.
 
-Both sides connect to the same Adamo network. Each side picks a `name`, opens an SDK session, and the topic key expressions follow the convention `{name}/{track}` — the SDK adds the org scope for you.
+In Python, open a [client session](/python-sdk/#clientsession) with `adamo.connect()`. One session handles both directions. Only the robot needs an `adamo.Robot` instance.
 
 Use **REAL_TIME priority** (`250`) for control commands so they drain ahead of video under congestion. Use **drop-on-congestion** + **best-effort reliability** so a stuck operator never blocks the robot.
 
 ## A Bimanual XR Operator
 
-This is the sender side. Pair it with the robot-side receiver on the [Receiving Control](/control/#custom-control-topics) page.
+This operator sends JSON on three topics under `xr-operator/control/xr/`. The [robot-side receiver](/control/#custom-control-topics) subscribes to `hand/left`, `hand/right`, and `head`. Here `xr-operator` is a topic prefix you choose. Every robot subscribed to that prefix receives the same commands.
+
+Each pose has a `pos` array of three coordinates in meters and a `quat` array in `[x, y, z, w]` order. Each hand also sends a `trigger` value from 0 to 1. Agree on a coordinate frame with the robot before applying poses.
+
+Publishing tracking data doesn't claim control. If the robot requires [explicit control ownership](/control/#explicit-control-ownership), your operator also needs to maintain the ownership lease and announce who holds control.
 
 <Tabs syncKey="lang">
 <TabItem label="Python" icon="seti:python">
 
-The Python SDK 1.0 is robot-side only and has no operator session. Write operators with the Rust, C, or [TypeScript](/typescript-sdk/) SDK; the robot side receives them as shown on [Receiving Control](/control/#custom-control-topics).
+Set `ADAMO_API_KEY` or run `adamo login`. Your headset integration supplies two functions.
+
+- `xr_stream()` yields a dictionary per frame with `left`, `right`, and `head` entries. Each entry is a dictionary with the fields above.
+- `display(rgba)` accepts a NumPy array from the robot's head camera. It runs on a worker thread so waiting for video won't delay commands.
+
+```python
+import json
+from threading import Event, Thread
+
+import adamo
+
+
+def show_camera(session, stop):
+    with session.video_receiver("my-arm", "head") as camera:
+        while not stop.is_set():
+            try:
+                frame = camera.recv(timeout=0.5)
+            except TimeoutError:
+                continue
+            display(frame.rgba)
+
+
+with adamo.connect() as session:
+    options = dict(priority=adamo.Priority.REAL_TIME, express=True, reliable=False)
+    left = session.publisher("xr-operator/control/xr/hand/left", **options)
+    right = session.publisher("xr-operator/control/xr/hand/right", **options)
+    head = session.publisher("xr-operator/control/xr/head", **options)
+
+    stop = Event()
+    viewer = Thread(target=show_camera, args=(session, stop))
+    viewer.start()
+    try:
+        for frame in xr_stream():
+            left.put(json.dumps(frame["left"]).encode())
+            right.put(json.dumps(frame["right"]).encode())
+            head.put(json.dumps(frame["head"]).encode())
+    finally:
+        stop.set()
+        viewer.join()
+```
+
+Here `"my-arm"` is the robot name and `"head"` is its video track. See [Receiving video](/python-sdk/#receiving-video) for frame formats and [Streaming Audio](/audio/#receiving-audio) for microphone tracks.
 
 </TabItem>
 <TabItem label="Rust" icon="seti:rust">
 
 ```rust
-use adamo::{PublisherOptions, Session};
+use adamo::{Protocol, PublisherOptions, Session};
 use serde::Serialize;
 
 #[derive(Serialize)]
 struct HandFrame { pos: [f32; 3], quat: [f32; 4], trigger: f32 }
 
 fn main() -> adamo::Result<()> {
-    let session = Session::open_default("ak_...")?;
+    let session = Session::connect(None, Protocol::Quic)?;
     let opts = PublisherOptions {
         priority: 250,        // REAL_TIME
         express: true,
         reliable: false,
+        ..Default::default()
     };
     let left  = session.publisher("xr-operator/control/xr/hand/left",  opts)?;
     let right = session.publisher("xr-operator/control/xr/hand/right", opts)?;
@@ -63,7 +107,7 @@ fn main() -> adamo::Result<()> {
 }
 ```
 
-The Rust SDK has no high-level `Robot` participant for the publish-only case — `Session::open` is what you want.
+`Session::connect` opens a client session using `ADAMO_API_KEY` or the key saved by `adamo login`.
 
 </TabItem>
 <TabItem label="C" icon="seti:c">
@@ -79,8 +123,10 @@ for (;;) {
     HandFrame f = next_xr_frame_left();
     char buf[256];
     int n = snprintf(buf, sizeof(buf),
-        "{\"pos\":[%f,%f,%f],\"trigger\":%f}",
-        f.pos[0], f.pos[1], f.pos[2], f.trigger);
+        "{\"pos\":[%f,%f,%f],\"quat\":[%f,%f,%f,%f],\"trigger\":%f}",
+        f.pos[0], f.pos[1], f.pos[2],
+        f.quat[0], f.quat[1], f.quat[2], f.quat[3], f.trigger);
+    if (n < 0 || (size_t)n >= sizeof(buf)) continue;
     adamo_publisher_put(left, (const uint8_t*)buf, (size_t)n);
 }
 
@@ -120,7 +166,7 @@ The full surface — `useRobots`, `useTracks`, `useSubscription`, `usePublisher`
 
 ## Discovery
 
-If your operator should attach to whichever robot is online, use [Robot Discovery](/discovery/) to enumerate or watch the live set:
+Python clients need the robot name to open media tracks. Python doesn't expose general liveliness queries or subscriptions. In Rust, you can use [Robot Discovery](/discovery/) to list online robots:
 
 ```rust
 let robots: Vec<String> = session

@@ -158,8 +158,8 @@ as identity; display names are labels and are not unique.
 Subscribe with history enabled so the callback first receives everyone already
 present and then receives changes. Liveliness subscriptions are available as
 Rust `Session::on_liveliness`, C `adamo_liveliness_subscribe`, and the
-TypeScript session's `liveliness().declareSubscriber`; the Python SDK 1.0 has no
-liveliness API. See [Robot Discovery](/discovery/#watching-for-changes) for
+TypeScript session's `liveliness().declareSubscriber`. Python clients can
+subscribe to the [viewing heartbeat](#viewing-heartbeat) below instead. See [Robot Discovery](/discovery/#watching-for-changes) for
 cross-language examples. To decode the last key segment in any language, add
 `=` padding to a multiple of four and base64url-decode it as UTF-8.
 
@@ -202,10 +202,10 @@ The web app publishes a Joy message to `{robot}/control/joy` whenever the gamepa
 <Tabs syncKey="lang">
 <TabItem label="Python" icon="seti:python">
 
-The Python SDK 1.0 decodes JSON and MessagePack control. In the web app's robot
-page, set the gamepad serialization to **JSON**; the default ROS-envelope CDR
-gamepad message is not decoded by the Python SDK 1.0. In JSON mode each message
-is a `JoystickCommand` with `axes`, `buttons`, `sequence_id`, and `stamp`.
+`@robot.on("joy")` decodes the default CDR envelope into a `Joy` message.
+If you select JSON in the web app, the message is a `JoystickCommand`.
+Both expose `axes`, `buttons`, and `stamp` in `sample.message`. JSON also
+includes `sequence_id`.
 
 ```python
 import adamo
@@ -519,12 +519,12 @@ with robot.session.publisher(f"{robot.name}/feedback/haptics", express=True) as 
 
 When you write your own operator (XR app, mobile, GELLO leader, …), you choose the topic name and the payload format. JSON is the default in the Python SDK and works across all three languages.
 
-The example below is the robot-side receiver that pairs with the bimanual XR operator on the [Building Your Own Operator](/operator/) page.
+The example below is the robot-side receiver that pairs with the bimanual XR operator on the [Building Your Own Operator](/operator/#a-bimanual-xr-operator) page.
 
 <Tabs syncKey="lang">
 <TabItem label="Python" icon="seti:python">
 
-`robot.session.subscribe(...)` follows the operator's topics; a `*` wildcard covers both hands, and the last key segment names the side.
+`robot.session.subscribe(...)` follows the operator's topics. A `*` wildcard covers both hands, and the last key segment names the side. Supply the movement functions from your robot driver. Before applying commands, check freshness and enforce any required [ownership lease](#explicit-control-ownership) in your application.
 
 ```python
 import json
@@ -590,7 +590,7 @@ fn main() -> adamo::Result<()> {
 }
 ```
 
-The Rust SDK doesn't have brace-capture pattern matching like Python — declare a subscriber per side, or subscribe to `xr-operator/control/xr/hand/*` and pull the side off the key string yourself.
+You can also subscribe to `xr-operator/control/xr/hand/*` and read the side from the last segment of the key.
 
 </TabItem>
 <TabItem label="C" icon="seti:c">
@@ -877,6 +877,7 @@ fn realtime_options() -> PublisherOptions {
         priority: 250,
         express: true,
         reliable: false,
+        ..Default::default()
     }
 }
 
@@ -1126,13 +1127,27 @@ int main(int argc, char **argv) {
 Control topics should be published with **REAL_TIME** priority and dropped on congestion — a command that arrives 200 ms late is worse than no command at all. The robot side doesn't choose priority on subscribe (the router uses the publisher's choice), but it's worth knowing the convention so your own operator programs follow it.
 
 <Tabs syncKey="lang">
+<TabItem label="Python" icon="seti:python">
+
+```python
+# Inside an open adamo.connect() session
+joy = session.publisher(
+    "my-arm/control/joy",
+    priority=adamo.Priority.REAL_TIME,
+    express=True,
+    reliable=False,
+)
+```
+
+</TabItem>
 <TabItem label="Rust" icon="seti:rust">
 
 ```rust
-session.publisher("control/joy", PublisherOptions {
+session.publisher("my-arm/control/joy", PublisherOptions {
     priority: 250,
     express: true,
     reliable: false,
+    ..Default::default()
 })?;
 ```
 
@@ -1140,7 +1155,7 @@ session.publisher("control/joy", PublisherOptions {
 <TabItem label="C" icon="seti:c">
 
 ```c
-adamo_publisher(sess, "control/joy",
+adamo_publisher(sess, "my-arm/control/joy",
     /* priority */ 250, /* express */ 1, /* reliable */ 0);
 ```
 
@@ -1151,7 +1166,13 @@ adamo_publisher(sess, "control/joy",
 
 Robots publish a 1 Hz heartbeat on `{robot}/heartbeat` carrying latency stats — the network regime classified by the robot's congestion forecaster, jitter, loss rate, and queuing delay. Use it as a safety gate before applying teleop commands: stop the robot when heartbeats go stale or the regime degrades.
 
-Robots built on the Python SDK 1.0 do not publish this heartbeat, and the Python SDK 1.0 has no `watch_latency` helper.
+A running Python robot publishes this heartbeat automatically. On a Python client,
+`session.watch_latency("my-arm", callback)` delivers an `adamo.stats.LatencyStats`
+object when a heartbeat contains fresh media measurements. Idle streams can
+produce heartbeats without measurements. To track every heartbeat, subscribe
+to `my-arm/heartbeat` directly.
+
+In TypeScript, track the time since the last heartbeat:
 
 ```ts
 import { watchLatest } from "adamo/fleet";
@@ -1209,12 +1230,8 @@ bytes cdr_payload
 
 The `topic` and `type` fields describe the inner ROS message. The `cdr_payload` is the serialized message named by `type`.
 
-Python applications should use `subscribe_xr_control` from `adamo.xr` instead
-of unpacking XR tracking manually; it validates and decodes the envelope. The
-Python SDK 1.0 does not decode the gamepad's CDR `/joy` envelope — switch the
-web app's gamepad serialization to JSON and receive it with `robot.on("joy")`.
-The wire layout remains documented here for non-Python SDKs and protocol
-debugging.
+In Python, use `subscribe_xr_control` from `adamo.xr` for XR tracking and
+`@robot.on("joy")` for gamepad input. Both decode the browser's CDR envelopes.
 
 ### Browser gamepad / Xbox controller
 
