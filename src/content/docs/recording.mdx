@@ -147,7 +147,6 @@ curl -X PUT "$API/labels/draft" -H "X-API-Key: $ADAMO_API_KEY" -H 'content-type:
 | `PUT /labels/draft` | Propose tasks for review: `{"intervals"}`. The Task Editor opens on the draft. |
 | `PUT /labels` | Save tasks into the `.rrd`: `{"intervals", "labels_revision"}`. Fails with 409 if someone changed them since you read them. |
 | `DELETE /labels/draft` | Discard the draft. |
-| `POST /split` | Cut one recording into several at `times_us`, saving `intervals` into them. |
 
 An interval has a `task_name`, `start_us`, `end_us` (capture times in microseconds) and an `outcome`: `"success"`, `"failure"` or `"abort"`.
 
@@ -217,7 +216,13 @@ To change how recordings are stored, export them as `.rrd` or `.mcap`. Without `
 exported = client.export(recordings, adamo.Export(frame_rate=30, gop=2), "mcap", save_folder="yam-london/30fps")
 ```
 
-An export never redoes work: the same files with the same settings return the earlier result at once, and a recording the export would not change starts no job.
+With `tasks` or `outcomes`, the export saves each labelled task that passes them as its own recording in `save_folder`, which it then needs, and leaves the source recordings as they are:
+
+```python
+episodes = client.export(recordings, adamo.Export(outcomes=["success"]), "rrd", save_folder="yam-london/episodes")
+```
+
+An export never redoes work: the same files with the same settings return the earlier result at once, and a recording the export would not change starts no job. An export of tasks always runs again.
 
 ### Decoders
 
