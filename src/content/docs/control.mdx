@@ -645,28 +645,28 @@ import json
 
 import adamo
 
-robot = adamo.Robot(api_key="ak_...", name="task-listener")
+session = adamo.connect(api_key="ak_...")
 
 def on_task(sample):
     sig = json.loads(sample.payload)
     robot_name = sample.key.split("/")[0]
     print(robot_name, sig["action"], sig["task_id"], sig.get("task_name"))
 
-sub = robot.session.subscribe("*/tasks/signal", callback=on_task)
+sub = session.subscribe("*/tasks/signal", callback=on_task)
 ```
 
 </TabItem>
 <TabItem label="Rust" icon="seti:rust">
 
 ```rust
-use adamo::Session;
+use adamo::{Protocol, Session};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
 struct TaskSignal { action: String, task_id: String, task_name: Option<String> }
 
 fn main() -> adamo::Result<()> {
-    let session = Session::open_default("ak_...")?;
+    let session = Session::connect(Some("ak_..."), Protocol::Quic)?;
     let _sub = session.subscribe_with("*/tasks/signal", |s| {
         let sig: TaskSignal = serde_json::from_slice(&s.payload).unwrap();
         println!("{} {} {:?}", sig.action, sig.task_id, sig.task_name);
@@ -824,7 +824,7 @@ The payload is eight big-endian `f64` values: `[timestamp_seconds, effort_0, ...
 <TabItem label="Rust" icon="seti:rust">
 
 ```rust
-use adamo::{PublisherOptions, Rate, Session};
+use adamo::{Protocol, PublisherOptions, Rate, Session};
 use std::env;
 
 const N_JOINTS: usize = 7;
@@ -931,7 +931,7 @@ fn run_leader(session: &Session) -> adamo::Result<()> {
 
 fn main() -> adamo::Result<()> {
     let api_key = env::var("ADAMO_API_KEY").expect("set ADAMO_API_KEY");
-    let session = Session::open_default(&api_key)?;
+    let session = Session::connect(Some(&api_key), Protocol::Quic)?;
     let mode = env::args().nth(1).unwrap_or_else(|| "leader".to_string());
 
     if mode == "follower" {

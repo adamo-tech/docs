@@ -32,7 +32,7 @@ The crate is published as two:
 pub struct Session
 ```
 
-The pub/sub, query, liveliness, latency, and control session. Constructed by `Session::open_default` or `Session::open`.
+The pub/sub, query, liveliness, latency, and control session. A robot constructs it with `Session::open_default` or `Session::open`. An operator tool or monitor uses `Session::connect`.
 
 `Send + Sync` — safe to share across threads.
 
@@ -55,6 +55,16 @@ impl Session {
 ```
 
 Open an authenticated session with an explicit transport. Use `Session::open_default` unless you need to select a specific transport.
+
+### `Session::connect`
+
+```rust
+impl Session {
+    pub fn connect(api_key: Option<&str>, protocol: Protocol) -> Result<Self>;
+}
+```
+
+Open a session that watches or drives robots rather than being one. It reads `ADAMO_API_KEY` when `api_key` is `None`. A robot session only receives what operators and other clients publish, so a tool that reads another robot's topics needs this one.
 
 ### `Session::connect_user`
 
@@ -463,10 +473,10 @@ impl LatencyStats {
 Use `Session::watch_latency(robot)` to subscribe, then pass each sample payload to `LatencyStats::parse`.
 
 ```rust
-use adamo::{LatencyStats, Session};
+use adamo::{LatencyStats, Protocol, Session};
 use std::time::Duration;
 
-let session = Session::open_default("ak_...")?;
+let session = Session::connect(Some("ak_..."), Protocol::Quic)?;
 let sub = session.watch_latency("my-arm")?;
 
 loop {
@@ -677,9 +687,9 @@ pub struct VideoOutput {
 
 ```rust
 use std::{sync::Arc, time::Duration};
-use adamo::{Session, video_receiver::VideoReceiver};
+use adamo::{Protocol, Session, video_receiver::VideoReceiver};
 
-let session = Arc::new(Session::open_default(&std::env::var("ADAMO_API_KEY")?)?);
+let session = Arc::new(Session::connect(None, Protocol::Quic)?);
 let receiver = VideoReceiver::subscribe(session.clone(), "my-robot", "head", 1)?;
 loop {
     match receiver.recv(Duration::from_secs(5)) {

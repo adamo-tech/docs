@@ -97,10 +97,9 @@ Use patterns like:
 ```python
 import adamo
 
-robot = adamo.Robot(api_key="ak_...", name="topic-tap")
 seen = set()
 
-with robot.session.subscribe("my-arm/**") as sub:
+with adamo.connect(api_key="ak_...") as session, session.subscribe("my-arm/**") as sub:
     for sample in sub:
         if sample.key not in seen:
             seen.add(sample.key)
@@ -113,11 +112,11 @@ Drive the robot from operate.adamohq.com while this runs. You should see keys su
 <TabItem label="Rust" icon="seti:rust">
 
 ```rust
-use adamo::Session;
+use adamo::{Protocol, Session};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
-let session = Session::open_default("ak_...")?;
+let session = Session::connect(Some("ak_..."), Protocol::Quic)?;
 let seen = Arc::new(Mutex::new(HashSet::new()));
 let seen_for_cb = Arc::clone(&seen);
 

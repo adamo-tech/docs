@@ -116,8 +116,8 @@ adamo_publisher_free(pub);
 ```python
 import adamo
 
-robot = adamo.Robot(api_key="ak_...", name="telemetry-reader")
-with robot.session.subscribe("my-arm/sensors/**") as sub:
+session = adamo.connect(api_key="ak_...")
+with session.subscribe("my-arm/sensors/**") as sub:
     for sample in sub:
         print(sample.key, len(sample.payload))
 ```
@@ -163,7 +163,7 @@ The callback fires on a background receive thread. Keep it short — offload hea
 def on_sample(sample):
     print(sample.key, sample.payload)
 
-sub = robot.session.subscribe("my-arm/sensors/**", callback=on_sample)
+sub = session.subscribe("my-arm/sensors/**", callback=on_sample)
 ```
 
 </TabItem>
