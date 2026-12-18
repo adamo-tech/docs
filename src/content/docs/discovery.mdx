@@ -18,7 +18,7 @@ Hold a liveliness token for as long as you want to be visible. Drop it (or let i
 <Tabs syncKey="lang">
 <TabItem label="Python" icon="seti:python">
 
-Liveliness tokens are not available in the Python SDK 1.0. A Python `adamo.Robot` declares `{name}/alive` automatically once its first video track starts.
+A running Python `adamo.Robot` declares `{name}/alive` automatically. Python clients can [announce control](/python-sdk/#announcing-control), but cannot declare arbitrary liveliness tokens.
 
 </TabItem>
 <TabItem label="Rust" icon="seti:rust">
