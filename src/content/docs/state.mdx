@@ -72,10 +72,10 @@ The Python SDK 1.0 reads state by subscribing for live updates; one-shot reads (
 ```python
 import adamo
 
-robot = adamo.Robot(api_key="ak_...", name="my-operator-tool")
+session = adamo.connect(api_key="ak_...")
 
 # live updates for every state key
-robot.session.subscribe(adamo.state_topic_all("my-arm"), callback=lambda s: print(s.key, s.payload))
+session.subscribe(adamo.state_topic_all("my-arm"), callback=lambda s: print(s.key, s.payload))
 ```
 
 `adamo.state_topic("my-arm", "fork_height")` names a single key.
@@ -84,10 +84,10 @@ robot.session.subscribe(adamo.state_topic_all("my-arm"), callback=lambda s: prin
 <TabItem label="Rust" icon="seti:rust">
 
 ```rust
-use adamo::Session;
+use adamo::{Protocol, Session};
 use std::time::Duration;
 
-let session = Session::open_default("ak_...")?;
+let session = Session::connect(Some("ak_..."), Protocol::Quic)?;
 for s in session.get("my-arm/state/fork_height", Duration::from_secs(2))? {
     println!("{:?}", s.payload);
 }

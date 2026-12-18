@@ -37,14 +37,14 @@ The Python SDK 1.0 is robot-side only and has no operator session. Write operato
 <TabItem label="Rust" icon="seti:rust">
 
 ```rust
-use adamo::{PublisherOptions, Session};
+use adamo::{Protocol, PublisherOptions, Session};
 use serde::Serialize;
 
 #[derive(Serialize)]
 struct HandFrame { pos: [f32; 3], quat: [f32; 4], trigger: f32 }
 
 fn main() -> adamo::Result<()> {
-    let session = Session::open_default("ak_...")?;
+    let session = Session::connect(Some("ak_..."), Protocol::Quic)?;
     let opts = PublisherOptions {
         priority: 250,        // REAL_TIME
         express: true,
