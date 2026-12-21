@@ -210,10 +210,9 @@ When you are not sure what is flowing through the network, subscribe to a wildca
 ```python
 import adamo
 
-robot = adamo.Robot(api_key="ak_...", name="topic-tap")
 seen = set()
 
-with robot.session.subscribe("my-arm/**") as sub:
+with adamo.connect(api_key="ak_...") as session, session.subscribe("my-arm/**") as sub:
     for sample in sub:
         if sample.key not in seen:
             seen.add(sample.key)
